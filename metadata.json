@@ -1,0 +1,8 @@
+{
+  "name": "life-os",
+  "description": "نظام إدارة الحياة الشامل والواجهة المكانية المتكاملة للملاحظات، المهام، الألبوم، المكتبة، والمسلسلات مع اختصارات لوحة مفاتيح ذكية ولوحة تصميم متقدمة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

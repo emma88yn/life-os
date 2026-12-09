@@ -1,0 +1,16 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+Life_OS/
+.playwright-cli/
+__pycache__/
+*.py[cod]
+.aistudio/
+*.exe
+_internal/
+dist_app/
