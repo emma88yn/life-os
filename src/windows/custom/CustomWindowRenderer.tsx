@@ -105,17 +105,13 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
   };
 
   return (
-    <div
-      className={`flex flex-col h-full text-zinc-100 select-none ${
-        isMaximized ? 'bg-[#090a0d]' : ''
-      }`}
-    >
+    <div className="flex flex-col h-full text-zinc-100 select-none bg-transparent">
       {/* Pure Minimal Top Bar when maximized */}
       <header
         data-testid="custom-window-top-bar"
         className={`flex items-center justify-between shrink-0 z-30 ${
           isMaximized
-            ? 'h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl'
+            ? 'h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl'
             : 'px-3.5 py-2.5 border-b border-white/[0.08] bg-white/[0.02]'
         }`}
       >
@@ -169,7 +165,7 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
                 dir="ltr"
                 placeholder="https://..."
                 aria-label="رابط الصفحة"
-                className="flex-1 h-8 bg-[#111216] border border-white/[0.08] rounded-lg px-3 text-zinc-200 font-mono text-[11px] focus:outline-none focus:border-white/25"
+                className="flex-1 h-8 bg-black/25 border border-white/[0.1] rounded-lg px-3 text-zinc-200 font-mono text-[11px] focus:outline-none focus:border-white/30"
               />
               <button
                 type="submit"
@@ -226,7 +222,7 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
                 value={newCheckText}
                 onChange={(e) => setNewCheckText(e.target.value)}
                 placeholder="إضافة عنصر جديد..."
-                className="flex-1 h-9 bg-[#111216] border border-white/[0.08] rounded-xl px-3 text-xs text-white focus:outline-none focus:border-white/25"
+                className="flex-1 h-9 bg-black/25 border border-white/[0.1] rounded-xl px-3 text-xs text-white focus:outline-none focus:border-white/30"
               />
               <button
                 type="submit"
@@ -241,7 +237,7 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
               {(data.checklistItems || []).map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#111216] border border-white/[0.07]"
+                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08]"
                 >
                   <label className="flex items-center gap-2.5 text-xs cursor-pointer flex-1">
                     <input
@@ -282,7 +278,7 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
             value={data.scratchpadText || ''}
             onChange={(e) => updateData({ scratchpadText: e.target.value })}
             placeholder="اكتب ملاحظاتك السريعة أو أفكارك هنا..."
-            className="w-full flex-1 bg-[#111216] border border-white/[0.08] rounded-xl p-4 text-xs text-zinc-200 leading-relaxed focus:outline-none focus:border-white/20 resize-none"
+            className="w-full flex-1 bg-black/25 border border-white/[0.1] rounded-xl p-4 text-xs text-zinc-200 leading-relaxed focus:outline-none focus:border-white/25 resize-none"
           />
         )}
 
@@ -315,7 +311,7 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
                 value={newShortcutLabel}
                 onChange={(e) => setNewShortcutLabel(e.target.value)}
                 placeholder="اسم الاختصار..."
-                className="h-9 bg-[#111216] border border-white/[0.08] rounded-xl px-3 text-white focus:outline-none focus:border-white/25"
+                className="h-9 bg-black/25 border border-white/[0.1] rounded-xl px-3 text-white focus:outline-none focus:border-white/30"
               />
               <input
                 type="text"
@@ -323,7 +319,7 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
                 onChange={(e) => setNewShortcutUrl(e.target.value)}
                 placeholder="الرابط أو مسار البرنامج..."
                 dir="ltr"
-                className="h-9 bg-[#111216] border border-white/[0.08] rounded-xl px-3 text-zinc-200 focus:outline-none focus:border-white/25"
+                className="h-9 bg-black/25 border border-white/[0.1] rounded-xl px-3 text-zinc-200 focus:outline-none focus:border-white/30"
               />
               <button
                 type="submit"
@@ -337,7 +333,7 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
               {(data.shortcuts || []).map((sc) => (
                 <div
                   key={sc.id}
-                  className="rounded-xl bg-[#111216] hover:bg-[#16181e] border border-white/[0.07] flex items-center justify-between group overflow-hidden transition-colors"
+                  className="rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex items-center justify-between group overflow-hidden transition-colors"
                 >
                   <button
                     type="button"
@@ -436,14 +432,14 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
                 value={newTrackerLabel}
                 onChange={(e) => setNewTrackerLabel(e.target.value)}
                 placeholder="البيان / العنصر..."
-                className="flex-1 h-9 bg-[#111216] border border-white/[0.08] rounded-xl px-3 text-white focus:outline-none focus:border-white/25"
+                className="flex-1 h-9 bg-black/25 border border-white/[0.1] rounded-xl px-3 text-white focus:outline-none focus:border-white/30"
               />
               <input
                 type="number"
                 value={newTrackerAmount}
                 onChange={(e) => setNewTrackerAmount(e.target.value)}
                 placeholder="القيمة..."
-                className="w-28 h-9 bg-[#111216] border border-white/[0.08] rounded-xl px-3 text-white font-mono focus:outline-none focus:border-white/25"
+                className="w-28 h-9 bg-black/25 border border-white/[0.1] rounded-xl px-3 text-white font-mono focus:outline-none focus:border-white/30"
               />
               <button
                 type="submit"
@@ -453,8 +449,8 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
               </button>
             </form>
 
-            <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-[#111216] border border-white/[0.09] text-xs">
-              <span className="text-zinc-400 font-medium">المجموع الكلي</span>
+            <div className="flex items-center justify-between px-4 py-3 rounded-xl bg-white/[0.05] border border-white/[0.1] text-xs">
+              <span className="text-zinc-300 font-medium">المجموع الكلي</span>
               <span className="font-mono font-bold text-white text-sm tabular-nums">
                 {(data.trackerEntries || []).reduce((acc, item) => acc + item.amount, 0).toLocaleString()}
               </span>
@@ -464,7 +460,7 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
               {(data.trackerEntries || []).map((entry) => (
                 <div
                   key={entry.id}
-                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#111216] border border-white/[0.07] text-xs"
+                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs"
                 >
                   <span className="text-zinc-100">{entry.label}</span>
                   <div className="flex items-center gap-2.5">
@@ -506,14 +502,14 @@ export const CustomWindowRenderer: React.FC<CustomWindowRendererProps> = React.m
                 value={data.customHtml || ''}
                 onChange={(e) => updateData({ customHtml: e.target.value })}
                 dir="ltr"
-                className="w-full flex-1 bg-[#111216] border border-white/[0.08] rounded-xl p-3 font-mono text-xs text-zinc-200 focus:outline-none resize-none"
+                className="w-full flex-1 bg-black/25 border border-white/[0.1] rounded-xl p-3 font-mono text-xs text-zinc-200 focus:outline-none resize-none"
               />
             ) : (
               <iframe
                 srcDoc={data.customHtml || ''}
                 aria-label={windowConfig.title}
                 sandbox="allow-scripts allow-forms allow-popups"
-                className="w-full flex-1 rounded-xl border border-white/[0.08] bg-[#111216]"
+                className="w-full flex-1 rounded-xl border border-white/[0.1] bg-black/25"
               />
             )}
           </div>

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Camera,
   Check,
+  ChevronLeft,
   ChevronRight,
   Clock,
   ExternalLink,
@@ -112,6 +113,7 @@ export interface NexusCinemaPlayerProps {
   snapshotDir?: string;
   onSnapshotSaved?: (message: string) => void;
   keyboardDisabled?: boolean;
+  galleryNavMode?: boolean;
   customHeaderRight?: React.ReactNode;
 }
 
@@ -150,6 +152,7 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
   snapshotDir,
   onSnapshotSaved,
   keyboardDisabled = false,
+  galleryNavMode = false,
   customHeaderRight,
 }) => {
   const videoUrl = url || videoUrlProp || '';
@@ -1230,6 +1233,7 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
         hasNext: Boolean(hasNext && onNext),
         hasPrev: Boolean(hasPrev && onPrev),
         canDeleteMedia: Boolean(onDeleteMedia),
+        galleryNavMode,
       });
 
       if (action === 'none') return;
@@ -1262,13 +1266,13 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
           break;
         case 'next-episode':
           if (hasNext && onNext) {
-            triggerFlash('الحلقة التالية', 'next');
+            if (!galleryNavMode) triggerFlash('الحلقة التالية', 'next');
             onNext();
           }
           break;
         case 'prev-episode':
           if (hasPrev && onPrev) {
-            triggerFlash('الحلقة السابقة', 'prev');
+            if (!galleryNavMode) triggerFlash('الحلقة السابقة', 'prev');
             onPrev();
           }
           break;
@@ -1311,6 +1315,7 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
       activePopover,
       applyVolumePercent,
       changeSpeed,
+      galleryNavMode,
       hasNext,
       hasPrev,
       isMuted,
@@ -1672,6 +1677,42 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
         }}
         className="absolute right-0 top-16 bottom-28 w-1/5 z-[6]"
       />
+
+      {/* Floating Side Left/Right Gallery Navigation Arrows (Album Unified Photo/Video Navigation) */}
+      {galleryNavMode && hasPrev && onPrev && (
+        <button
+          type="button"
+          data-player-controls="true"
+          data-testid="player-gallery-prev-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            onPrev();
+          }}
+          aria-label="العنصر السابق"
+          className={`absolute right-4 top-1/2 -translate-y-1/2 z-[28] w-10 h-10 rounded-full bg-black/55 hover:bg-white/20 border border-white/[0.16] text-white flex items-center justify-center backdrop-blur-xl transition-all cursor-pointer ${
+            showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <ChevronRight className="w-5 h-5" />
+        </button>
+      )}
+      {galleryNavMode && hasNext && onNext && (
+        <button
+          type="button"
+          data-player-controls="true"
+          data-testid="player-gallery-next-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            onNext();
+          }}
+          aria-label="العنصر التالي"
+          className={`absolute left-4 top-1/2 -translate-y-1/2 z-[28] w-10 h-10 rounded-full bg-black/55 hover:bg-white/20 border border-white/[0.16] text-white flex items-center justify-center backdrop-blur-xl transition-all cursor-pointer ${
+            showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+      )}
 
       {/* Buffering or Transcode Upload Indicator */}
       {(isBuffering || isUploadingForTranscode) && !playbackError && (
@@ -2097,11 +2138,11 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
             </button>
           </div>
 
-          {/* Control Buttons Row: Transport + Quick Skip + Volume Slider on Left, Subtitles/Speed/Fullscreen/More on Right */}
+          {/* Control Buttons Row: Clean Transport on Left, Subtitles/Speed/Fullscreen/More on Right */}
           <div className="flex items-center justify-between gap-2 text-white">
-            {/* Left Transport & Volume Controls */}
+            {/* Left Transport Controls (Clean — No -5/+5 or Bottom Volume Bar) */}
             <div className="flex items-center gap-1.5 sm:gap-2">
-              {showEpisodeNav && (
+              {showEpisodeNav && !galleryNavMode && (
                 <button
                   type="button"
                   data-testid="player-prev-episode"
@@ -2112,7 +2153,7 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
                       onPrev();
                     }
                   }}
-                  aria-label="الفيديو أو الحلقة السابقة"
+                  aria-label="الحلقة السابقة"
                   className={`w-8 h-8 rounded-full border flex items-center justify-center transition ${
                     hasPrev && onPrev
                       ? 'bg-white/[0.08] hover:bg-white/[0.18] border-white/[0.14] text-white cursor-pointer'
@@ -2137,7 +2178,7 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
                 )}
               </button>
 
-              {showEpisodeNav && (
+              {showEpisodeNav && !galleryNavMode && (
                 <button
                   type="button"
                   data-testid="player-next-episode"
@@ -2148,7 +2189,7 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
                       onNext();
                     }
                   }}
-                  aria-label="الفيديو أو الحلقة التالية"
+                  aria-label="الحلقة التالية"
                   className={`w-8 h-8 rounded-full border flex items-center justify-center transition ${
                     hasNext && onNext
                       ? 'bg-white/[0.08] hover:bg-white/[0.18] border-white/[0.14] text-white cursor-pointer'
@@ -2158,62 +2199,6 @@ export const NexusCinemaPlayer: React.FC<NexusCinemaPlayerProps> = ({
                   <SkipForward size={14} />
                 </button>
               )}
-
-              {/* Quick -5s / +5s Skip Buttons */}
-              <div className="hidden sm:flex items-center gap-1 ml-1">
-                <button
-                  type="button"
-                  data-testid="player-seek-back-btn"
-                  onClick={() => seekRelative(-PLAYER_SEEK_STEP_SECONDS)}
-                  aria-label={`رجوع ${PLAYER_SEEK_STEP_SECONDS} ثوانٍ`}
-                  className="h-8 px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.16] border border-white/[0.1] text-zinc-100 flex items-center gap-1 text-[11px] font-mono font-semibold transition cursor-pointer"
-                >
-                  <Rewind size={13} />
-                  <span>-{PLAYER_SEEK_STEP_SECONDS}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="player-seek-forward-btn"
-                  onClick={() => seekRelative(PLAYER_SEEK_STEP_SECONDS)}
-                  aria-label={`تقديم ${PLAYER_SEEK_STEP_SECONDS} ثوانٍ`}
-                  className="h-8 px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.16] border border-white/[0.1] text-zinc-100 flex items-center gap-1 text-[11px] font-mono font-semibold transition cursor-pointer"
-                >
-                  <span>+{PLAYER_SEEK_STEP_SECONDS}</span>
-                  <FastForward size={13} />
-                </button>
-              </div>
-
-              {/* Direct Mute & Interactive Volume Slider */}
-              <div className="flex items-center gap-1.5 ml-1 px-2 h-8 rounded-xl bg-white/[0.06] border border-white/[0.1] group/vol">
-                <button
-                  type="button"
-                  data-testid="player-mute-btn"
-                  onClick={() => {
-                    if (isMuted || volume <= 0.01) {
-                      const nextPct = Math.max(20, Math.round((volume > 0.05 ? volume : 0.8) * 100));
-                      applyVolumePercent(nextPct);
-                    } else {
-                      setIsMuted(true);
-                      if (videoRef.current) videoRef.current.muted = true;
-                      triggerGestureHud('volume', 0);
-                    }
-                  }}
-                  aria-label={isMuted || volume === 0 ? 'إلغاء كتم الصوت (M)' : 'كتم الصوت (M)'}
-                  className="text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0"
-                >
-                  {isMuted || volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                </button>
-                <input
-                  type="range"
-                  data-testid="player-volume-slider"
-                  aria-label="مستوى الصوت"
-                  min={0}
-                  max={100}
-                  value={isMuted ? 0 : Math.round(volume * 100)}
-                  onChange={(e) => applyVolumePercent(Number(e.target.value))}
-                  className="w-16 sm:w-20 h-1 accent-white bg-white/25 rounded-full cursor-pointer"
-                />
-              </div>
             </div>
 
             {/* Right Controls: Subtitles · Speed · Fullscreen · Far-Right More Menu (Each with its own anchored popover above) */}

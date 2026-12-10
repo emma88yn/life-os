@@ -317,24 +317,17 @@ export const TasksWindow: React.FC<TasksWindowProps> = React.memo(({
   };
 
   return (
-    <div
-      className={`flex flex-col h-full text-zinc-100 select-none relative ${
-        isMaximized && !embeddedInNotes ? 'bg-[#090a0d]' : ''
-      }`}
-    >
+    <div className="flex flex-col h-full text-zinc-100 select-none relative bg-transparent">
       {/* Pure Minimal Top Bar when standalone maximized; compact header when embedded or widget */}
       {isMaximized && !embeddedInNotes ? (
         <header
           data-testid="tasks-top-bar"
-          className="h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl flex items-center justify-between shrink-0 z-30"
+          className="h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl flex items-center justify-between shrink-0 z-30"
         >
           <div className="flex items-baseline gap-2.5 min-w-0">
             <h1 className="text-[14.5px] font-bold text-white tracking-tight whitespace-nowrap">
               المهام
             </h1>
-            <span className="text-[11px] font-mono tabular-nums text-zinc-400">
-              {completedCount}/{tasks.length} · {completionPercent}%
-            </span>
           </div>
           {onToggleMaximize && <WindowExitButton onExit={onToggleMaximize} />}
         </header>
@@ -342,15 +335,11 @@ export const TasksWindow: React.FC<TasksWindowProps> = React.memo(({
         <div
           className={`flex items-center justify-between gap-1.5 ${
             compactPanel ? 'px-2.5' : 'px-4'
-          } py-2.5 border-b border-white/[0.07] bg-[#0b0c10] shrink-0`}
+          } py-2.5 border-b border-white/[0.08] bg-black/15 shrink-0`}
         >
           <div className="flex items-baseline gap-2 min-w-0">
             <span className="text-xs font-bold text-white tracking-tight whitespace-nowrap shrink-0">
               {embeddedInNotes ? 'المهام' : 'مهام الأسبوع'}
-            </span>
-            <span className="text-[11px] font-mono text-zinc-400 tabular-nums shrink-0">
-              {completedCount}/{tasks.length}
-              {!compactPanel ? ` · ${completionPercent}%` : ''}
             </span>
           </div>
 
@@ -369,10 +358,10 @@ export const TasksWindow: React.FC<TasksWindowProps> = React.memo(({
                 <MoreHorizontal className="w-3.5 h-3.5" />
               </button>
               {toolsMenuOpen && (
-                <div className="absolute left-0 top-full mt-1.5 w-48 rounded-xl bg-[#111216] border border-white/[0.12] shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
-                  <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/[0.07] mb-1 pb-1.5 text-[11px]">
-                    <span className="text-zinc-400">طريقة العرض</span>
-                    <div className="flex items-center bg-[#090a0d] border border-white/[0.08] rounded-md p-0.5">
+                <div className="absolute left-0 top-full mt-1.5 w-48 rounded-xl bg-zinc-900/85 backdrop-blur-2xl border border-white/15 shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
+                  <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/[0.08] mb-1 pb-1.5 text-[11px]">
+                    <span className="text-zinc-300">طريقة العرض</span>
+                    <div className="flex items-center bg-black/25 border border-white/[0.1] rounded-md p-0.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -475,9 +464,9 @@ export const TasksWindow: React.FC<TasksWindowProps> = React.memo(({
       {isMaximized && !embeddedInNotes && (
         <div
           data-testid="tasks-workspace-toolbar"
-          className="shrink-0 px-5 py-2.5 border-b border-white/[0.07] bg-[#0b0c10] flex flex-wrap items-center justify-between gap-2.5"
+          className="shrink-0 px-5 py-2.5 border-b border-white/[0.08] bg-black/15 flex flex-wrap items-center justify-between gap-2.5"
         >
-          <div className="flex items-center gap-1 bg-[#111216] border border-white/[0.08] rounded-lg p-0.5">
+          <div className="flex items-center gap-1 bg-black/25 border border-white/[0.1] rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('list')}
@@ -545,9 +534,9 @@ export const TasksWindow: React.FC<TasksWindowProps> = React.memo(({
 
       {/* Interactive Pomodoro Focus Bar */}
       {showPomodoro && (
-        <div className="px-4 py-2.5 bg-[#111216] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-4 py-2.5 bg-white/[0.04] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center bg-[#090a0d] rounded-lg p-0.5 border border-white/[0.08] text-[10.5px]">
+            <div className="flex items-center bg-black/25 rounded-lg p-0.5 border border-white/[0.1] text-[10.5px]">
               <button
                 type="button"
                 onClick={() => switchPomodoroMode('focus')}

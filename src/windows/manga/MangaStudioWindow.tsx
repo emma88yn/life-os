@@ -640,16 +640,15 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
   // Empty State — First Story Creation
   if (!currentProject) {
     return (
-      <div className="h-full w-full flex flex-col bg-[#090a0d] text-zinc-100">
+      <div className="h-full w-full flex flex-col bg-transparent text-zinc-100">
         <header
           data-testid="manga-top-bar"
-          className="h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl flex items-center justify-between shrink-0 z-30"
+          className="h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl flex items-center justify-between shrink-0 z-30"
         >
           <div className="flex items-baseline gap-2.5 min-w-0">
             <h1 className="text-[14.5px] font-bold text-white tracking-tight whitespace-nowrap">
               القصص والمانجا
             </h1>
-            <span className="text-[11px] font-mono tabular-nums text-zinc-400">0</span>
           </div>
           {onBackHome && <WindowExitButton onExit={onBackHome} />}
         </header>
@@ -657,7 +656,7 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
         <div className="flex-1 flex items-center justify-center p-8">
           <form
             onSubmit={handleCreateStory}
-            className="w-full max-w-lg rounded-2xl p-7 bg-[#111216] border border-white/[0.08] flex flex-col gap-4"
+            className="w-full max-w-lg rounded-2xl p-7 bg-white/[0.05] backdrop-blur-xl border border-white/[0.12] flex flex-col gap-4"
           >
             <div className="flex items-center gap-3.5">
               <div className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.09] flex items-center justify-center text-zinc-200">
@@ -665,7 +664,7 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
               </div>
               <div>
                 <h2 className="text-base font-bold text-white">ابدأ قصتك الأولى</h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-xs text-zinc-300 mt-0.5">
                   اكتب نص القصة وفصولها، صمّم الشخصيات والعالم، وأرفق صفحات المانجا لكل فصل
                 </p>
               </div>
@@ -677,7 +676,7 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
               onChange={(e) => setNewStoryTitle(e.target.value)}
               placeholder="عنوان القصة..."
               aria-label="عنوان القصة الجديدة"
-              className="w-full h-10 px-3.5 rounded-xl bg-[#0b0c10] border border-white/[0.1] focus:border-white/30 text-sm text-zinc-100 placeholder:text-zinc-500 outline-none"
+              className="w-full h-10 px-3.5 rounded-xl bg-black/25 border border-white/[0.12] focus:border-white/30 text-sm text-zinc-100 placeholder:text-zinc-400 outline-none"
               autoFocus
             />
 
@@ -737,7 +736,7 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
       : 'text-[16px] leading-9';
 
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden bg-[#090a0d] text-zinc-100">
+    <div className="h-full w-full flex flex-col overflow-hidden bg-transparent text-zinc-100">
       {/* Hidden File Inputs */}
       <input
         ref={batchUploadRef}
@@ -772,17 +771,12 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
       {/* Pure Minimal Top Bar (ZERO extra buttons or inputs beside WindowExitButton) */}
       <header
         data-testid="manga-top-bar"
-        className="h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl flex items-center justify-between shrink-0 z-30"
+        className="h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl flex items-center justify-between shrink-0 z-30"
       >
         <div className="flex items-baseline gap-2.5 min-w-0">
           <h1 className="text-[14.5px] font-bold text-white tracking-tight whitespace-nowrap">
             القصص والمانجا
           </h1>
-          <span className="text-[11px] font-mono tabular-nums text-zinc-400 truncate">
-            {currentProject.chapters.length} فصول · {storyStats.totalWords.toLocaleString()} كلمة ·{' '}
-            {currentProject.characters.length} شخصيات
-            {storyStats.totalMangaPages > 0 ? ` · ${storyStats.totalMangaPages} صفحة مانجا` : ''}
-          </span>
         </div>
 
         {onBackHome && <WindowExitButton onExit={onBackHome} />}
@@ -791,7 +785,7 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
       {/* Workspace Bar: Story Title + Section Tabs */}
       <div
         data-testid="manga-workspace-toolbar"
-        className="shrink-0 px-5 py-2.5 border-b border-white/[0.07] bg-[#0b0c10] flex flex-wrap items-center justify-between gap-3 z-20"
+        className="shrink-0 px-5 py-2.5 border-b border-white/[0.08] bg-black/15 flex flex-wrap items-center justify-between gap-3 z-20"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <span
@@ -818,7 +812,7 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
         <nav
           aria-label="أقسام القصة"
           data-testid="story-workspace-tabs"
-          className="flex items-center gap-1 rounded-xl bg-[#111216] border border-white/[0.08] p-1 overflow-x-auto no-scrollbar"
+          className="flex items-center gap-1 rounded-xl bg-black/25 border border-white/[0.1] p-1 overflow-x-auto no-scrollbar"
         >
           {(
             [
@@ -861,7 +855,7 @@ export const MangaStudioWindow: React.FC<MangaStudioWindowProps> = ({
       {/* Main Split Layout: Stories Shelf + Active Workspace */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Right Sidebar: Multi-Story Shelf & Current Story Meta */}
-        <aside className="w-64 border-l border-white/[0.07] bg-[#0b0c10] flex flex-col shrink-0 overflow-hidden">
+        <aside className="w-64 border-l border-white/[0.08] bg-black/15 flex flex-col shrink-0 overflow-hidden">
           {/* Add New Story Form */}
           <form onSubmit={handleCreateStory} className="p-3 border-b border-white/10 space-y-2">
             <div className="flex items-center justify-between text-[11px] font-bold text-zinc-400">

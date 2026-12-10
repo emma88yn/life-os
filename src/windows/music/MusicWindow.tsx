@@ -339,25 +339,16 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
     sortMode === 'custom' && activeTab !== 'ambient' && !searchQuery.trim();
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[#090a0d] text-zinc-100 select-none">
+    <div className="h-full flex flex-col overflow-hidden bg-transparent text-zinc-100 select-none">
       {/* Pure Minimal Top Bar (ZERO extra buttons beside WindowExitButton) */}
       <header
         data-testid="music-top-bar"
-        className="h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl flex items-center justify-between shrink-0 z-30"
+        className="h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl flex items-center justify-between shrink-0 z-30"
       >
         <div className="flex items-baseline gap-2.5 min-w-0">
           <h1 className="text-[14.5px] font-bold text-white tracking-tight whitespace-nowrap">
             الموسيقى
           </h1>
-          <span
-            data-testid="music-header-count"
-            className="text-[11px] font-mono tabular-nums text-zinc-400 truncate"
-          >
-            {musicOnlyItems.length} مقطع صوتي
-            {musicFolderVideoItems.length > 0
-              ? ` · ${musicFolderVideoItems.length} فيديو`
-              : ''}
-          </span>
         </div>
 
         <WindowExitButton onExit={onBackHome} />
@@ -369,7 +360,7 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
         <section
           aria-label="مشغل الموسيقى"
           data-testid="phone-music-player"
-          className="lg:col-span-5 relative border-b lg:border-b-0 lg:border-l border-white/[0.07] bg-[#090a0d] p-6 flex flex-col items-center justify-center overflow-y-auto"
+          className="lg:col-span-5 relative border-b lg:border-b-0 lg:border-l border-white/[0.08] bg-black/10 p-6 flex flex-col items-center justify-center overflow-y-auto"
         >
           {activeCoverUrl && !backdropFailed && (
             <img
@@ -382,7 +373,7 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
           )}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-b from-[#090a0d]/40 via-[#090a0d]/60 to-[#090a0d]/90 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/20 to-black/35 pointer-events-none"
           />
 
           <div className="relative z-10 w-full max-w-[340px] flex flex-col items-center gap-6">
@@ -561,20 +552,20 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
         {/* TRACK LIBRARY & SORTING PANEL (7 cols on desktop) */}
         <section
           aria-label="قائمة الصوتيات"
-          className="lg:col-span-7 flex flex-col min-h-0 overflow-hidden bg-[#0b0c10]"
+          className="lg:col-span-7 flex flex-col min-h-0 overflow-hidden bg-transparent"
         >
           {/* Workspace Controls: Search, Queue, Sync, Tabs, Sort */}
-          <div className="shrink-0 px-4 py-3 border-b border-white/[0.07] bg-[#0b0c10] space-y-2.5">
+          <div className="shrink-0 px-4 py-3 border-b border-white/[0.08] bg-black/15 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-3.5 h-3.5 text-zinc-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="ابحث في مكتبة الموسيقى..."
                   aria-label="بحث في الصوتيات"
-                  className="w-full h-8 pr-9 pl-3 rounded-lg bg-[#111216] border border-white/[0.08] focus:border-white/25 text-xs text-white placeholder:text-zinc-500 outline-none transition-colors"
+                  className="w-full h-8 pr-9 pl-3 rounded-lg bg-black/25 border border-white/[0.1] focus:border-white/30 text-xs text-white placeholder:text-zinc-400 outline-none transition-colors"
                 />
               </div>
 
@@ -661,9 +652,9 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
                 <div className="flex items-center gap-1.5">
                   <div
                     data-testid="music-sort-bar"
-                    className="inline-flex items-center rounded-lg bg-[#111216] border border-white/[0.08] p-0.5"
+                    className="inline-flex items-center rounded-lg bg-black/25 border border-white/[0.1] p-0.5"
                   >
-                    <span className="px-1.5 text-zinc-500 flex items-center">
+                    <span className="px-1.5 text-zinc-400 flex items-center">
                       <ArrowUpDown className="w-3 h-3" />
                     </span>
                     {SORT_OPTIONS.map((opt) => (
@@ -679,7 +670,7 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
                         className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           sortMode === opt.id
                             ? 'bg-white text-zinc-950'
-                            : 'text-zinc-400 hover:text-white'
+                            : 'text-zinc-300 hover:text-white'
                         }`}
                       >
                         {opt.label}
@@ -693,11 +684,11 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
                         value={selectedFolder}
                         onChange={(e) => setSelectedFolder(e.target.value)}
                         aria-label="تصفية حسب المجلد"
-                        className="h-7 px-2 rounded-lg bg-[#111216] border border-white/[0.08] text-[11px] text-zinc-200 outline-none"
+                        className="h-7 px-2 rounded-lg bg-black/25 border border-white/[0.1] text-[11px] text-zinc-200 outline-none"
                       >
-                        <option value="ALL">كل المجلدات</option>
+                        <option value="ALL" className="bg-zinc-900">كل المجلدات</option>
                         {musicFoldersList.map((f) => (
-                          <option key={f} value={f}>
+                          <option key={f} value={f} className="bg-zinc-900">
                             {f}
                           </option>
                         ))}
@@ -716,7 +707,7 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
 
           {/* Queue Drawer */}
           {queueOpen && (
-            <div className="shrink-0 max-h-44 overflow-y-auto px-4 py-3 border-b border-white/[0.07] bg-[#0c0d11] space-y-2">
+            <div className="shrink-0 max-h-44 overflow-y-auto px-4 py-3 border-b border-white/[0.08] bg-black/20 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-white">
                   التالي في القائمة ({audioEngine.queue.length})
@@ -772,10 +763,10 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
                         key={id}
                         type="button"
                         onClick={() => onSelectAmbientPreset(id)}
-                        className={`p-4 rounded-xl border text-right flex items-center gap-3.5 transition-colors cursor-pointer ${
+                          className={`p-4 rounded-xl border text-right flex items-center gap-3.5 transition-colors cursor-pointer ${
                           isActive
-                            ? 'bg-white/[0.1] border-white/30 text-white'
-                            : 'bg-[#111216] hover:bg-[#16181e] border-white/[0.07] text-zinc-200'
+                            ? 'bg-white/[0.12] border-white/30 text-white'
+                            : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.09] text-zinc-200'
                         }`}
                       >
                         <div
@@ -806,7 +797,7 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
                 </div>
 
                 {ambientPreset !== 'off' && (
-                  <div className="p-3.5 rounded-xl bg-[#111216] border border-white/[0.08] flex items-center gap-3">
+                  <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/[0.1] flex items-center gap-3">
                     <Volume2 className="w-4 h-4 text-zinc-300 shrink-0" />
                     <span className="text-xs text-zinc-300 shrink-0">مستوى الصوت</span>
                     <input
@@ -828,7 +819,7 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
             ) : (
               <>
                 {filteredItems.length === 0 ? (
-                  <div className="rounded-2xl border border-white/[0.07] bg-[#111216] p-8 text-center space-y-3">
+                  <div className="rounded-2xl border border-white/[0.1] bg-white/[0.04] p-8 text-center space-y-3">
                     <div className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.08] text-zinc-300 flex items-center justify-center mx-auto">
                       {activeTab === 'videos' ? (
                         <Film className="w-5 h-5" />
@@ -896,8 +887,8 @@ export const MusicWindow: React.FC<MusicWindowProps> = ({
                           onDragEnd={() => setDraggingTrackId(null)}
                           className={`group flex items-center gap-3 px-3 py-2 rounded-xl border transition-colors ${
                             isCurrent
-                              ? 'bg-white/[0.09] border-white/[0.18]'
-                              : 'bg-[#111216] hover:bg-[#16181e] border-white/[0.06]'
+                              ? 'bg-white/[0.12] border-white/[0.22]'
+                              : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08]'
                           }`}
                         >
                           {canReorderItems && (

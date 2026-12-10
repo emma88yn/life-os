@@ -13,7 +13,6 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  CalendarDays,
   X,
   Play,
   Pause,
@@ -24,10 +23,9 @@ import {
   FolderCog,
   Search,
   Folder,
-  SlidersHorizontal,
   Images,
 } from 'lucide-react';
-import type { AlbumConfig, MediaItem } from '../../types/nexus.ts';
+import type { AlbumConfig, AlbumGridDensity, MediaItem } from '../../types/nexus.ts';
 import {
   BROWSER_MEDIA_ACCEPT,
   convertFilesToMediaItems,
@@ -47,7 +45,6 @@ import {
   computeJustifiedGalleryRows,
   computeProportionalYearMarkers,
   computeVirtualOverscanWindow,
-  countMediaInCustomVirtualAlbum,
   createCustomVirtualAlbum,
   DEFAULT_MEDIA_BATCH_SIZE,
   extractLocalPathFromMediaUrl,
@@ -55,15 +52,18 @@ import {
   findActiveGalleryYear,
   formatArabicGalleryMonthYear,
   getLowerExtension,
+  getVisibleCustomVirtualAlbumsForBar,
   getVisibleDiskFoldersForAlbumBar,
   hasRealFilesystemPath,
   HOME_MINI_PREVIEW_LIMIT,
   normalizeAlbumConfig,
+  resolveAlbumUnifiedStep,
   resolveDisplayImageUrl,
-  resolveLightboxImageStep,
   resolvePostDeleteViewerItem,
+  resolveTimelineContentYFromRatio,
+  resolveTimelineIndicatorRatio,
+  resolveTimelinePeriodAtContentY,
   selectLatestMediaItems,
-  shouldAlbumItemOpenFullscreenModal,
   sliceMediaBatch,
   toggleMediaItemsInVirtualAlbum,
   VIRTUAL_ALBUM_FILTER_PREFIX,
@@ -94,6 +94,7 @@ interface AlbumWindowProps {
     originalPath?: string,
     mediaId?: string
   ) => void;
+  onOpenVideoEditor?: (item: MediaItem) => void;
   onLightboxFullscreenChange?: (isOpen: boolean) => void;
   onRescanWatched?: () => Promise<unknown>;
   onOpenFolderManager?: () => void;
@@ -107,7 +108,8 @@ const albumSessionState = {
   typeFilter: 'all' as 'all' | 'image' | 'video' | 'fav',
   folderFilter: 'ALL',
   sortBy: 'newest' as 'newest' | 'oldest' | 'name',
-  gridDensity: 'medium' as 'large' | 'medium' | 'compact',
+  gridDensity: 'large' as AlbumGridDensity,
+  densityInitializedFromConfig: false,
   aspectRatios: {} as Record<string, number>,
 };
 
@@ -116,23 +118,28 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
   onChangeMedia,
   albumConfig,
   onChangeAlbumConfig,
-  onOpenAlbumSettings,
   isMaximized = false,
   isMediaWindowEntered = false,
   onToggleMaximize,
   onEnterMediaWindow,
   onMemoryPurged,
   onOpenFullscreenPlayer,
+  onOpenVideoEditor,
   onLightboxFullscreenChange,
   onRescanWatched,
   onOpenFolderManager,
   onShowToast,
   videoSnapshotDir,
 }) => {
-  const [typeFilter, setTypeFilter] = useState<'all' | 'image' | 'video' | 'fav'>(() => albumSessionState.typeFilter);
+  const effectiveAlbumConfig = useMemo(() => normalizeAlbumConfig(albumConfig), [albumConfig]);
+  const [typeFilter, setTypeFilter] = useState<'all' | 'image' | 'video' | 'fav'>('all');
   const [folderFilter, setFolderFilter] = useState<string>(() => albumSessionState.folderFilter);
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name'>(() => albumSessionState.sortBy);
-  const [gridDensity, setGridDensity] = useState<'large' | 'medium' | 'compact'>(() => albumSessionState.gridDensity);
+  const [gridDensity, setGridDensity] = useState<AlbumGridDensity>(() =>
+    albumSessionState.densityInitializedFromConfig
+      ? albumSessionState.gridDensity
+      : effectiveAlbumConfig.defaultGridDensity || 'large'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -140,14 +147,26 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
   const [isAddingFolder, setIsAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [sizeMenuOpen, setSizeMenuOpen] = useState(false);
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [assignAlbumPopoverOpen, setAssignAlbumPopoverOpen] = useState(false);
   const [quickAssignAlbumName, setQuickAssignAlbumName] = useState('');
   const [isRescanning, setIsRescanning] = useState(false);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
+  const sizeMenuRef = useRef<HTMLDivElement | null>(null);
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
   const assignPopoverRef = useRef<HTMLDivElement | null>(null);
   const lastCommittedScrollTopRef = useRef<number>(0);
+  const prevConfigDensityRef = useRef<AlbumGridDensity>(effectiveAlbumConfig.defaultGridDensity || 'large');
 
-  const effectiveAlbumConfig = useMemo(() => normalizeAlbumConfig(albumConfig), [albumConfig]);
+  useEffect(() => {
+    const cfgDensity = effectiveAlbumConfig.defaultGridDensity || 'large';
+    if (!albumSessionState.densityInitializedFromConfig || prevConfigDensityRef.current !== cfgDensity) {
+      albumSessionState.densityInitializedFromConfig = true;
+      prevConfigDensityRef.current = cfgDensity;
+      setGridDensity(cfgDensity);
+    }
+  }, [effectiveAlbumConfig.defaultGridDensity]);
 
   const handleRescanClick = async () => {
     if (!onRescanWatched || isRescanning) return;
@@ -160,10 +179,17 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
   };
 
   useEffect(() => {
-    if (!addMenuOpen) return;
+    if (!addMenuOpen && !sizeMenuOpen && !sortMenuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (addMenuOpen && addMenuRef.current && !addMenuRef.current.contains(target)) {
         setAddMenuOpen(false);
+      }
+      if (sizeMenuOpen && sizeMenuRef.current && !sizeMenuRef.current.contains(target)) {
+        setSizeMenuOpen(false);
+      }
+      if (sortMenuOpen && sortMenuRef.current && !sortMenuRef.current.contains(target)) {
+        setSortMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -171,6 +197,8 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
         e.preventDefault();
         e.stopImmediatePropagation();
         setAddMenuOpen(false);
+        setSizeMenuOpen(false);
+        setSortMenuOpen(false);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -179,7 +207,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [addMenuOpen]);
+  }, [addMenuOpen, sizeMenuOpen, sortMenuOpen]);
 
   // عرض الشرائح التلقائي
   const [isSlideshowPlaying, setIsSlideshowPlaying] = useState(false);
@@ -195,7 +223,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
   const [railHeight, setRailHeight] = useState<number>(560);
   const [scrollTop, setScrollTop] = useState<number>(() => (isMaximized || isMediaWindowEntered ? albumSessionState.scrollTop : 0));
   const [isScrubbingRail, setIsScrubbingRail] = useState<boolean>(false);
-  const [scrubPreview, setScrubPreview] = useState<{ label: string; count: number; topPx: number } | null>(null);
+  const [scrubPreview, setScrubPreview] = useState<{ label: string; topPx: number; ratio: number } | null>(null);
   const pendingRatiosRef = useRef<Record<string, number>>({});
   const ratioRafRef = useRef<number | null>(null);
   const scrollRafRef = useRef<number | null>(null);
@@ -414,6 +442,11 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
     [folders, effectiveAlbumConfig]
   );
 
+  const visibleCustomAlbums = useMemo(
+    () => getVisibleCustomVirtualAlbumsForBar(effectiveAlbumConfig),
+    [effectiveAlbumConfig]
+  );
+
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const hasSmartCollections = useMemo(() => {
@@ -464,14 +497,6 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
   );
 
   const lightboxPool = isMediaActive ? filteredItems : visibleItems;
-  const imageLightboxPool = useMemo(
-    () => lightboxPool.filter((m) => m.mediaType === 'image'),
-    [lightboxPool]
-  );
-  const videoLightboxPool = useMemo(
-    () => lightboxPool.filter((m) => m.mediaType === 'video'),
-    [lightboxPool]
-  );
 
   // مؤقت عرض الشرائح التلقائي
   useEffect(() => {
@@ -494,21 +519,19 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
     return () => window.clearInterval(timer);
   }, [isSlideshowPlaying, lightboxPool, activeLightboxItem]);
 
-  const handleStepLightbox = (dir: 'next' | 'prev') => {
-    if (!activeLightboxItem || lightboxPool.length === 0) return;
-    if (activeLightboxItem.mediaType === 'image') {
-      const nextImg = resolveLightboxImageStep(lightboxPool, activeLightboxItem.id, dir);
-      if (nextImg) setActiveLightboxItem(nextImg);
-      return;
-    }
-    const idx = lightboxPool.findIndex((i) => i.id === activeLightboxItem.id);
-    if (idx === -1) return;
-    const nextIdx =
-      dir === 'next'
-        ? (idx + 1) % lightboxPool.length
-        : (idx - 1 + lightboxPool.length) % lightboxPool.length;
-    setActiveLightboxItem(lightboxPool[nextIdx]);
-  };
+  const handleStepLightbox = useCallback(
+    (dir: 'next' | 'prev') => {
+      if (!activeLightboxItem || lightboxPool.length <= 1) return;
+      if (activeLightboxItem.mediaType === 'video') {
+        stopAllCinemaVideos();
+      }
+      const nextItem = resolveAlbumUnifiedStep(lightboxPool, activeLightboxItem.id, dir);
+      if (nextItem) {
+        setActiveLightboxItem(nextItem);
+      }
+    },
+    [activeLightboxItem, lightboxPool]
+  );
 
   useEffect(() => {
     const isOpen = Boolean(activeLightboxItem);
@@ -517,6 +540,21 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
       if (isOpen) onLightboxFullscreenChange?.(false);
     };
   }, [activeLightboxItem, onLightboxFullscreenChange]);
+
+  useEffect(() => {
+    if (!activeLightboxItem || activeLightboxItem.mediaType !== 'video') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      e.preventDefault();
+      stopAllCinemaVideos();
+      setActiveLightboxItem(null);
+      setIsSlideshowPlaying(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeLightboxItem]);
 
   const handleGridScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     if (!isMediaActive) return;
@@ -641,8 +679,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
           return;
         }
       }
-      const currentPool = lightboxPool.filter((m) => m.mediaType === target.mediaType);
-      const nextItem = resolvePostDeleteViewerItem(currentPool, target.id);
+      const nextItem = resolvePostDeleteViewerItem(lightboxPool, target.id);
       onChangeMedia(mediaItemsRef.current.filter((m) => m.id !== target.id));
       setActiveLightboxItem((prev) => (prev?.id === target.id ? nextItem : prev));
       if (!nextItem) {
@@ -693,6 +730,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
     if (!isMediaActive) {
       return { sections: [], totalHeight: 0 };
     }
+    const grouped = sortBy !== 'name';
     return computeGalleryTimelineLayout(
       filteredItems,
       effectiveAspectRatios,
@@ -700,9 +738,12 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
       {
         targetRowHeight,
         gap: 6,
-        headerHeight: sortBy !== 'name' ? 32 : 0,
-        sectionGap: 10,
-        groupByYear: sortBy !== 'name',
+        headerHeight: grouped ? 48 : 0,
+        groupByYear: grouped,
+        groupByMonth: grouped,
+        monthHeaderHeight: grouped ? 32 : 0,
+        monthGap: 14,
+        sectionGap: 24,
         sortDirection: sortBy === 'oldest' ? 'asc' : 'desc',
       }
     );
@@ -719,6 +760,9 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
       .filter((sec) => sec.top + sec.height >= virtualRangeStart && sec.top <= virtualRangeEnd)
       .map((sec) => ({
         ...sec,
+        visibleMonths: (sec.months || []).filter(
+          (m) => m.top + m.height >= virtualRangeStart && m.top <= virtualRangeEnd
+        ),
         visibleRows: sec.rows.filter(
           (row) => row.top + row.height >= virtualRangeStart && row.top <= virtualRangeEnd
         ),
@@ -737,19 +781,11 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
     if (!isMediaActive || timelineLayout.sections.length === 0) return '';
     if (sortBy === 'name') return 'مرتب أبجدياً';
     const probeY = Math.max(0, scrollTop) + 48;
-    for (const sec of visibleSections) {
-      for (const row of sec.visibleRows) {
-        if (row.top + row.height >= probeY && row.items[0]?.item) {
-          return formatArabicGalleryMonthYear(row.items[0].item);
-        }
-      }
-      if (sec.top + sec.height >= probeY && sec.rows[0]?.items[0]?.item) {
-        return formatArabicGalleryMonthYear(sec.rows[0].items[0].item);
-      }
-    }
+    const resolved = resolveTimelinePeriodAtContentY(timelineLayout.sections, probeY);
+    if (resolved?.fullLabel) return resolved.fullLabel;
     const firstItem = timelineLayout.sections[0]?.rows[0]?.items[0]?.item;
     return firstItem ? formatArabicGalleryMonthYear(firstItem) : activeYearLabel || '';
-  }, [isMediaActive, sortBy, visibleSections, timelineLayout.sections, scrollTop, activeYearLabel]);
+  }, [isMediaActive, sortBy, timelineLayout.sections, scrollTop, activeYearLabel]);
 
   const showTimelineRail =
     isMediaActive && sortBy !== 'name' && timelineLayout.sections.length > 1;
@@ -799,15 +835,15 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
             timelineLayout.totalHeight,
             railHeight,
             activeYearLabel,
-            18
+            28,
+            'year-start'
           )
         : [],
     [showTimelineRail, timelineLayout.sections, timelineLayout.totalHeight, railHeight, activeYearLabel]
   );
 
-  const maxScrollableHeight = Math.max(0, timelineLayout.totalHeight - viewportHeight + 24);
-  const scrollThumbRatio =
-    maxScrollableHeight > 0 ? Math.max(0, Math.min(1, scrollTop / maxScrollableHeight)) : 0;
+  // Unified 1:1 coordinate ratio matching sec.top / totalHeight
+  const activeIndicatorRatio = resolveTimelineIndicatorRatio(scrollTop, timelineLayout.totalHeight);
 
   const scrollToY = useCallback((targetY: number, behavior: ScrollBehavior = 'auto') => {
     const el = gridContainerRef.current;
@@ -834,42 +870,37 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
     scrollToY(maxTarget, 'auto');
   }, [timelineLayout.totalHeight, scrollToY]);
 
-  const describeScrollTargetAtY = useCallback(
-    (yPos: number) => {
+  const computeRailPreviewFromClientY = useCallback(
+    (clientY: number) => {
+      const track = scrubberTrackRef.current;
       const secs = timelineLayout.sections;
-      const year = findActiveGalleryYear(secs, yPos, 72) || secs[0]?.year || '';
-      const sec = secs.find((s) => s.year === year) || secs[0];
-      if (!sec) return { label: year, count: 0 };
-      let label = sec.year;
-      for (const row of sec.rows) {
-        if (row.top + row.height >= yPos) {
-          if (row.items[0]?.item) {
-            label = formatArabicGalleryMonthYear(row.items[0].item);
-          }
-          break;
-        }
-      }
-      return { label, count: sec.count };
+      if (!track || secs.length === 0) return null;
+      const rect = track.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+      const clampedTopPx = Math.round(ratio * rect.height);
+      const contentY = resolveTimelineContentYFromRatio(ratio, timelineLayout.totalHeight);
+      const period = resolveTimelinePeriodAtContentY(secs, contentY);
+      return {
+        ratio,
+        topPx: clampedTopPx,
+        contentY,
+        label: period?.fullLabel || secs[0]?.year || '',
+      };
     },
-    [timelineLayout.sections]
+    [timelineLayout.sections, timelineLayout.totalHeight]
   );
 
   const scrubToClientY = useCallback(
     (clientY: number) => {
-      const track = scrubberTrackRef.current;
+      const info = computeRailPreviewFromClientY(clientY);
       const el = gridContainerRef.current;
-      const secs = timelineLayout.sections;
-      if (!track || !el || secs.length === 0) return;
-      const rect = track.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
-      const clampedTopPx = Math.round(ratio * rect.height);
-      const maxScroll = Math.max(0, timelineLayout.totalHeight - el.clientHeight + 24);
-      const targetY = ratio >= 0.985 ? maxScroll : Math.round(ratio * maxScroll);
-      const info = describeScrollTargetAtY(targetY);
-      setScrubPreview({ label: info.label, count: info.count, topPx: clampedTopPx });
-      scrollToY(targetY, 'auto');
+      if (!info || !el) return;
+      setScrubPreview({ label: info.label, topPx: info.topPx, ratio: info.ratio });
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+      const targetScroll = info.ratio >= 0.985 ? maxScroll : Math.min(maxScroll, info.contentY);
+      scrollToY(targetScroll, 'auto');
     },
-    [timelineLayout.sections, timelineLayout.totalHeight, describeScrollTargetAtY, scrollToY]
+    [computeRailPreviewFromClientY, scrollToY]
   );
 
   const renderedItemsForProbe = useMemo(() => {
@@ -1019,23 +1050,21 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                 setSelectedIds((prev) =>
                   prev.includes(item.id) ? prev.filter((i) => i !== item.id) : [...prev, item.id]
                 );
-              } else if (shouldAlbumItemOpenFullscreenModal(item.mediaType, Boolean(onOpenFullscreenPlayer))) {
-                onOpenFullscreenPlayer?.(item.title, item.dataUrl, item.originalPath, item.id);
               } else {
                 setActiveLightboxItem(item);
               }
             }}
             style={{ width: `${width}px`, height: `${height}px` }}
-            className={`group relative shrink-0 overflow-hidden border transition-all duration-200 cursor-pointer bg-[#111216] ${
+            className={`group relative shrink-0 overflow-hidden border transition-all duration-200 cursor-pointer bg-white/[0.04] ${
               isMediaActive ? 'rounded-md' : 'rounded-xl'
             } ${
               isChecked
                 ? 'border-white ring-2 ring-white/50 scale-[0.985]'
-                : 'border-white/[0.06] hover:border-white/30'
+                : 'border-white/[0.08] hover:border-white/35'
             }`}
           >
             {isScrubbingRail ? (
-              <div className="w-full h-full bg-zinc-900/90 flex items-center justify-center text-zinc-600">
+              <div className="w-full h-full bg-white/[0.05] flex items-center justify-center text-zinc-500">
                 {item.mediaType === 'video' ? (
                   <Film className="w-5 h-5 opacity-60" />
                 ) : (
@@ -1072,13 +1101,8 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                     className="w-full h-full object-cover block group-hover:scale-[1.03] transition-transform duration-300"
                   />
                 ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-zinc-900 via-[#121318] to-zinc-950 flex flex-col items-center justify-center pb-4 text-zinc-400">
+                  <div className="w-full h-full bg-gradient-to-br from-zinc-900 via-[#121318] to-zinc-950 flex items-center justify-center text-zinc-400">
                     <Film className="w-5 h-5 opacity-80" />
-                    {fileExtLabel && (
-                      <span className="mt-1 text-[10px] font-mono font-bold tracking-wider text-zinc-400">
-                        {fileExtLabel}
-                      </span>
-                    )}
                   </div>
                 )}
                 <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/10 transition-colors pointer-events-none">
@@ -1086,11 +1110,6 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                     <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                   </div>
                 </div>
-                {fileExtLabel && !videoThumbFailed && (
-                  <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-sm text-[9px] font-mono font-semibold text-white/85 tracking-wide">
-                    {fileExtLabel}
-                  </span>
-                )}
               </div>
             ) : imageFailed ? (
               <div className="w-full h-full bg-zinc-950 flex flex-col items-center justify-center gap-1.5 p-4 text-center text-zinc-500 pointer-events-none">
@@ -1168,14 +1187,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
     </div>
   );
 
-  const showFolderStrip =
-    isMediaActive &&
-    counts.total > 0 &&
-    (visibleDiskFolders.length > 0 ||
-      effectiveAlbumConfig.customAlbums.length > 0 ||
-      hasSmartCollections.memories ||
-      hasSmartCollections.picks ||
-      folderFilter !== 'ALL');
+  const showFolderStrip = isMediaActive && counts.total > 0;
 
   const renderAddMenu = () => (
     <div className="relative" ref={addMenuRef}>
@@ -1184,17 +1196,17 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
         onClick={() => setAddMenuOpen((v) => !v)}
         aria-label="إضافة إلى الألبوم"
         aria-expanded={addMenuOpen}
-        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           addMenuOpen
             ? 'bg-white text-zinc-950 border-white'
-            : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-100'
+            : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.12] text-zinc-100'
         }`}
       >
         <Plus className="w-3.5 h-3.5" />
         <span>إضافة</span>
       </button>
       {addMenuOpen && (
-        <div className="absolute left-0 top-full mt-1.5 w-52 rounded-xl bg-[#121318]/95 backdrop-blur-2xl border border-white/[0.12] shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
+        <div className="absolute left-0 top-full mt-1.5 w-52 rounded-xl bg-zinc-900/85 backdrop-blur-2xl border border-white/[0.16] shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
           <button
             type="button"
             onClick={() => {
@@ -1274,198 +1286,73 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
   );
 
   return (
-    <div className={`flex flex-col h-full text-zinc-100 select-none relative ${isMaximized ? 'bg-[#090a0d]' : ''}`}>
-      {/* Pure Minimal Top Bar (ZERO extra buttons — ONLY Title + Home Exit Button) */}
+    <div className="flex flex-col h-full text-zinc-100 select-none relative bg-transparent">
+      {/* Pure Minimal Top Bar (ONLY Title + Home Exit Button — Zero Counts, Translucent Glass) */}
       {isMaximized ? (
         <>
           <header
             data-testid="album-top-bar"
-            className="h-12 flex items-center justify-between gap-3 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl shrink-0 z-30"
+            className="h-12 flex items-center justify-between gap-3 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl shrink-0 z-30"
           >
-            <div className="flex items-baseline gap-2.5 min-w-0">
-              <h1 className="text-[14.5px] font-bold text-white tracking-tight whitespace-nowrap">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h1 className="text-[15px] font-bold text-white tracking-tight whitespace-nowrap">
                 الألبوم
               </h1>
-              <span className="text-[11px] font-mono tabular-nums text-zinc-400 whitespace-nowrap">
-                {filteredItems.length !== counts.total
-                  ? `${filteredItems.length.toLocaleString('en-US')} / ${counts.total.toLocaleString('en-US')}`
-                  : counts.total.toLocaleString('en-US')}
-              </span>
             </div>
 
             {onToggleMaximize && <WindowExitButton onExit={onToggleMaximize} />}
           </header>
 
-          {/* Workspace Control Toolbar (Below Top Bar) */}
+          {/* Clean Workspace Toolbar: Search on Right, Slideshow + Add on Left */}
           <div
             data-testid="album-workspace-toolbar"
-            className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2 border-b border-white/[0.07] bg-[#0b0c10] shrink-0 z-20"
+            className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2 border-b border-white/[0.08] bg-black/15 backdrop-blur-lg shrink-0 z-20"
           >
-            {/* Right: Search + Segmented Type Filter */}
             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
               {counts.total > 0 && (
-                <>
-                  <div className="relative w-44 sm:w-56 shrink-0">
-                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="بحث بالاسم أو المجلد..."
-                      aria-label="بحث في الألبوم"
-                      data-testid="album-search-input"
-                      className="w-full h-8 bg-white/[0.04] hover:bg-white/[0.07] focus:bg-white/[0.09] border border-white/[0.08] focus:border-white/25 rounded-lg pr-8 pl-7 text-xs text-white placeholder:text-zinc-500 focus:outline-none transition-colors"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        aria-label="مسح البحث"
-                        className="absolute left-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-0.5 cursor-pointer"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-
-                  <nav
-                    aria-label="تصفية نوع الوسائط"
-                    className="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.07] shrink-0"
-                  >
-                    {(
-                      [
-                        { id: 'all', label: 'الكل', count: counts.total },
-                        { id: 'image', label: 'صور', count: counts.images },
-                        { id: 'video', label: 'فيديو', count: counts.videos },
-                        { id: 'fav', label: 'المفضلة', count: counts.favs },
-                      ] as const
-                    ).map((tab) => {
-                      const active = typeFilter === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setTypeFilter(tab.id)}
-                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                            active
-                              ? 'bg-white text-zinc-950 font-bold'
-                              : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
-                          }`}
-                        >
-                          {tab.id === 'fav' && (
-                            <Star
-                              className={`w-3 h-3 ${
-                                active ? 'fill-amber-500 text-amber-500' : 'text-amber-400/80'
-                              }`}
-                            />
-                          )}
-                          <span>{tab.label}</span>
-                          <span
-                            className={`text-[10px] font-mono tabular-nums ${
-                              active ? 'text-zinc-600' : 'text-zinc-500'
-                            }`}
-                          >
-                            {tab.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </nav>
-                </>
+                <div className="relative w-52 sm:w-64 shrink-0">
+                  <Search className="w-3.5 h-3.5 text-zinc-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="بحث بالاسم أو المجلد..."
+                    aria-label="بحث في الألبوم"
+                    data-testid="album-search-input"
+                    className="w-full h-8 bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.12] border border-white/[0.1] focus:border-white/30 rounded-lg pr-8 pl-7 text-xs text-white placeholder:text-zinc-400 focus:outline-none transition-colors"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="مسح البحث"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-0.5 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
-            {/* Left: Density, Sort, Select, Slideshow, Album Settings, Add */}
-            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-              {counts.total > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setGridDensity((d) =>
-                        d === 'medium' ? 'large' : d === 'large' ? 'compact' : 'medium'
-                      )
-                    }
-                    aria-label="تغيير حجم شبكة العرض"
-                    className="h-8 flex items-center gap-1 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5 text-zinc-400" />
-                    <span className="hidden xl:inline">
-                      {gridDensity === 'large' ? 'كبير' : gridDensity === 'compact' ? 'مدمج' : 'متوسط'}
-                    </span>
-                  </button>
-
-                  <div className="h-8 flex items-center gap-1 bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] rounded-lg px-2 transition-colors">
-                    <ArrowUpDown className="w-3 h-3 text-zinc-400 shrink-0" />
-                    <select
-                      aria-label="ترتيب الوسائط"
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'name')}
-                      className="bg-transparent text-zinc-200 focus:outline-none text-[11px] font-medium cursor-pointer"
-                    >
-                      <option value="newest" className="bg-zinc-900 text-zinc-100">
-                        الأحدث
-                      </option>
-                      <option value="oldest" className="bg-zinc-900 text-zinc-100">
-                        الأقدم
-                      </option>
-                      <option value="name" className="bg-zinc-900 text-zinc-100">
-                        الاسم
-                      </option>
-                    </select>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectMode((v) => !v);
-                      setSelectedIds([]);
-                      setAssignAlbumPopoverOpen(false);
-                    }}
-                    aria-label="وضع التحديد المتعدد"
-                    data-testid="album-select-mode-btn"
-                    className={`h-8 flex items-center gap-1 px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      selectMode
-                        ? 'bg-white text-zinc-950 border-white font-bold'
-                        : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200'
-                    }`}
-                  >
-                    <CheckSquare className="w-3.5 h-3.5" />
-                    <span>تحديد</span>
-                  </button>
-
-                  {counts.images > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setIsSlideshowPlaying((v) => !v)}
-                      aria-label={isSlideshowPlaying ? 'إيقاف عرض الشرائح' : 'بدء عرض الشرائح'}
-                      className={`h-8 flex items-center gap-1 px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        isSlideshowPlaying
-                          ? 'bg-white text-zinc-950 border-white font-bold'
-                          : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200'
-                      }`}
-                    >
-                      {isSlideshowPlaying ? (
-                        <Pause className="w-3.5 h-3.5" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                      )}
-                      <span className="hidden xl:inline">{isSlideshowPlaying ? 'إيقاف' : 'عرض'}</span>
-                    </button>
-                  )}
-                </>
-              )}
-
-              {onOpenAlbumSettings && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {counts.images > 1 && (
                 <button
                   type="button"
-                  data-testid="album-open-settings-btn"
-                  onClick={onOpenAlbumSettings}
-                  aria-label="إعدادات الألبوم والمجلدات"
-                  className="h-8 flex items-center gap-1.5 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer"
+                  onClick={() => setIsSlideshowPlaying((v) => !v)}
+                  aria-label={isSlideshowPlaying ? 'إيقاف عرض الشرائح' : 'بدء عرض الشرائح'}
+                  className={`h-8 flex items-center gap-1.5 px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    isSlideshowPlaying
+                      ? 'bg-white text-zinc-950 border-white font-bold'
+                      : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200'
+                  }`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-400" />
-                  <span className="hidden xl:inline">إعدادات الألبوم</span>
+                  {isSlideshowPlaying ? (
+                    <Pause className="w-3.5 h-3.5" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                  )}
+                  <span className="hidden sm:inline">{isSlideshowPlaying ? 'إيقاف' : 'عرض'}</span>
                 </button>
               )}
 
@@ -1478,9 +1365,6 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
           <div className="flex items-center gap-2 text-xs font-bold min-w-0">
             <ImageIcon className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
             <span className="text-white font-bold tracking-wide whitespace-nowrap truncate">الألبوم</span>
-            <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">
-              {counts.total}
-            </span>
           </div>
 
           <div className="flex items-center gap-1 shrink-0 relative">
@@ -1489,7 +1373,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                 type="button"
                 onClick={() => setIsSlideshowPlaying(!isSlideshowPlaying)}
                 aria-label="عرض شرائح تلقائي"
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap ${
+                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap cursor-pointer ${
                   isSlideshowPlaying
                     ? 'bg-white text-zinc-950 border-white'
                     : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200'
@@ -1504,7 +1388,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                 type="button"
                 onClick={onToggleMaximize}
                 aria-label="تكبير نافذة الألبوم"
-                className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 transition-colors"
+                className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 transition-colors cursor-pointer"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
               </button>
@@ -1514,7 +1398,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
       )}
 
       {isAddingFolder && (
-        <div className="flex items-center gap-2 px-4 py-2 bg-[#111216] border-b border-white/[0.08] text-xs">
+        <div className="flex items-center gap-2 px-4 py-2 bg-black/25 backdrop-blur-xl border-b border-white/[0.09] text-xs">
           <input
             type="text"
             autoFocus
@@ -1540,7 +1424,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
               }
             }}
             placeholder="اسم الألبوم المخصص الجديد (بدون تكرار الملفات)..."
-            className="flex-1 h-8 bg-white/[0.05] border border-white/[0.12] rounded-lg px-3 text-xs text-white focus:outline-none focus:border-white/30"
+            className="flex-1 h-8 bg-white/[0.06] border border-white/[0.14] rounded-lg px-3 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-white/35"
           />
           <button
             type="button"
@@ -1571,48 +1455,19 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
               setIsAddingFolder(false);
             }}
             aria-label="إلغاء إنشاء الألبوم"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Compact Widget Filter Strip (Widget mode only) */}
-      {counts.total > 0 && !isMaximized && (
-        <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 border-b border-white/[0.07] bg-black/20 text-[11px]">
-          <div className="flex items-center gap-1 min-w-0">
-            {(
-              [
-                { id: 'all', label: `الكل (${counts.total})` },
-                { id: 'image', label: `صور (${counts.images})` },
-                { id: 'video', label: `فيديو (${counts.videos})` },
-                { id: 'fav', label: `${counts.favs}` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setTypeFilter(tab.id)}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded-md transition-colors tabular-nums ${
-                  typeFilter === tab.id
-                    ? 'bg-white text-zinc-950 font-bold'
-                    : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
-                }`}
-              >
-                {tab.id === 'fav' && <Star className="w-3 h-3 fill-current text-amber-400" />}
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Slim Contextual Folder & Custom Virtual Albums Strip */}
+      {/* Slim Contextual Folder & Custom Virtual Albums Strip:
+          RTL Order (Right -> Left): كل الصور -> المفضلة -> المجلدات الأساسية -> | -> الألبومات المخصصة -> + ألبوم مخصص */}
       {showFolderStrip && (
         <div
           data-testid="album-folder-strip"
-          className="flex items-center gap-1.5 px-4 py-1.5 border-b border-white/[0.06] bg-[#0a0b0e]/85 overflow-x-auto nexus-hide-scrollbar text-[11px] shrink-0"
+          className="flex items-center gap-1.5 px-4 py-1.5 border-b border-white/[0.07] bg-black/10 backdrop-blur-md overflow-x-auto nexus-hide-scrollbar text-[11px] shrink-0"
         >
           <button
             type="button"
@@ -1621,16 +1476,55 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
             className={`px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
               folderFilter === 'ALL'
                 ? 'bg-white text-zinc-950 font-bold'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
+                : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
             }`}
           >
             كل الصور
           </button>
 
-          {/* Custom Zero-Duplicate Virtual Albums */}
-          {effectiveAlbumConfig.customAlbums.map((album) => {
+          <button
+            type="button"
+            data-testid="album-folder-pill-FAV"
+            onClick={() => setFolderFilter('FAV')}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
+              folderFilter === 'FAV'
+                ? 'bg-white text-zinc-950 font-bold'
+                : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+            }`}
+          >
+            <Star
+              className={`w-3 h-3 ${
+                folderFilter === 'FAV' ? 'fill-amber-500 text-amber-500' : 'text-amber-400/85'
+              }`}
+            />
+            <span>المفضلة</span>
+          </button>
+
+          {/* Main Disk Folders (Right of custom albums in RTL) */}
+          {visibleDiskFolders.map((folder) => (
+            <button
+              key={folder}
+              type="button"
+              data-testid={`album-disk-pill-${folder}`}
+              onClick={() => setFolderFilter(folder)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
+                folderFilter === folder
+                  ? 'bg-white/[0.18] text-white font-semibold border border-white/[0.14]'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+              }`}
+            >
+              <Folder className="w-3 h-3 opacity-65" />
+              <span>{folder}</span>
+            </button>
+          ))}
+
+          {visibleDiskFolders.length > 0 && visibleCustomAlbums.length > 0 && (
+            <span className="w-px h-3.5 bg-white/[0.14] mx-1 shrink-0" />
+          )}
+
+          {/* Custom Zero-Duplicate Virtual Albums (Positioned to the LEFT of main disk folders in RTL, no counts) */}
+          {visibleCustomAlbums.map((album) => {
             const filterKey = `${VIRTUAL_ALBUM_FILTER_PREFIX}${album.id}`;
-            const count = countMediaInCustomVirtualAlbum(mediaItems, album);
             const active = folderFilter === filterKey;
             return (
               <button
@@ -1641,18 +1535,11 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-white text-zinc-950 font-bold'
-                    : 'bg-white/[0.04] text-zinc-300 hover:text-white hover:bg-white/[0.09]'
+                    : 'bg-white/[0.05] text-zinc-200 hover:text-white hover:bg-white/[0.12]'
                 }`}
               >
                 <Images className="w-3 h-3 opacity-75" />
                 <span>{album.name}</span>
-                <span
-                  className={`text-[10px] font-mono tabular-nums ${
-                    active ? 'text-zinc-600' : 'text-zinc-500'
-                  }`}
-                >
-                  {count}
-                </span>
               </button>
             );
           })}
@@ -1664,7 +1551,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
               className={`px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
                 folderFilter === 'MEMORIES'
                   ? 'bg-white text-zinc-950 font-bold'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
               }`}
             >
               الذكريات
@@ -1677,62 +1564,23 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
               className={`px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
                 folderFilter === 'PICKS'
                   ? 'bg-white text-zinc-950 font-bold'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
               }`}
             >
               مختارات
             </button>
           )}
 
-          {visibleDiskFolders.length > 0 && effectiveAlbumConfig.customAlbums.length > 0 && (
-            <span className="w-px h-3.5 bg-white/[0.1] mx-0.5 shrink-0" />
-          )}
-
-          {visibleDiskFolders.map((folder) => (
-            <button
-              key={folder}
-              type="button"
-              data-testid={`album-disk-pill-${folder}`}
-              onClick={() => setFolderFilter(folder)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md shrink-0 transition-colors cursor-pointer ${
-                folderFilter === folder
-                  ? 'bg-white/[0.14] text-white font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
-              }`}
-            >
-              <Folder className="w-3 h-3 opacity-60" />
-              <span>{folder}</span>
-            </button>
-          ))}
-
           {onChangeAlbumConfig && (
             <button
               type="button"
               data-testid="album-new-virtual-pill-btn"
               onClick={() => setIsAddingFolder((v) => !v)}
-              className="flex items-center gap-1 px-2 py-1 rounded-md shrink-0 text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 rounded-md shrink-0 text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
             >
               <Plus className="w-3 h-3" />
               <span>ألبوم مخصص</span>
             </button>
-          )}
-
-          {sortBy !== 'name' && timelineLayout.sections.length > 1 && (
-            <div className="mr-auto flex items-center gap-1.5 shrink-0 pr-2">
-              <CalendarDays className="w-3 h-3 text-zinc-500" />
-              <select
-                aria-label="الانتقال إلى السنة"
-                value={activeYearLabel || timelineLayout.sections[0]?.year || ''}
-                onChange={(e) => scrollToYear(e.target.value)}
-                className="bg-transparent text-zinc-300 hover:text-white font-mono font-semibold focus:outline-none text-[11px] cursor-pointer"
-              >
-                {timelineLayout.sections.map((sec) => (
-                  <option key={sec.year} value={sec.year} className="bg-zinc-900 text-zinc-100">
-                    {sec.year} ({sec.count})
-                  </option>
-                ))}
-              </select>
-            </div>
           )}
         </div>
       )}
@@ -1800,25 +1648,136 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
             </div>
           ) : isMediaActive ? (
             <div className="flex flex-col">
-              {/* Sticky Gallery Month-Year Header */}
+              {/* Sticky Gallery Sub-Header: Active Period on Right, 3 Clean Icon Buttons on Left (Size | Sort | Select) */}
               {activePeriodLabel && (
-                <div className="sticky top-0 z-20 -mx-3.5 px-3.5 py-2 mb-1.5 bg-[#090a0d]/85 backdrop-blur-xl border-b border-white/[0.05] flex items-center justify-between">
+                <div
+                  data-testid="album-sticky-subheader"
+                  className="sticky top-0 z-20 -mx-3.5 px-3.5 py-2 mb-1.5 bg-zinc-900/55 backdrop-blur-xl border-b border-white/[0.08] flex items-center justify-between gap-2"
+                >
                   <span className="text-[13px] font-bold text-white tracking-tight">
                     {activePeriodLabel}
                   </span>
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400 tabular-nums">
-                    <span>{filteredItems.length.toLocaleString('en-US')} عنصر</span>
-                    {scrollTop > 320 && (
+
+                  {/* 3 Clean Icon Controls in RTL Order (Right -> Left): 1. Grid Size, 2. Sort By, 3. Multi-Select */}
+                  <div className="flex items-center gap-1">
+                    {/* 1. Rightmost: Grid Size Icon Button */}
+                    <div className="relative" ref={sizeMenuRef}>
                       <button
                         type="button"
-                        onClick={() => scrollToY(0, 'auto')}
-                        aria-label="العودة لأول الألبوم"
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 transition-colors"
+                        data-testid="album-size-icon-btn"
+                        aria-label="حجم عرض الصور"
+                        aria-expanded={sizeMenuOpen}
+                        onClick={() => {
+                          setSizeMenuOpen((v) => !v);
+                          setSortMenuOpen(false);
+                        }}
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                          sizeMenuOpen
+                            ? 'bg-white text-zinc-950 border-white'
+                            : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.1] text-zinc-200 hover:text-white'
+                        }`}
                       >
-                        <ArrowUp className="w-3 h-3" />
-                        <span>أعلى</span>
+                        <LayoutGrid className="w-3.5 h-3.5" />
                       </button>
-                    )}
+                      {sizeMenuOpen && (
+                        <div className="absolute left-0 top-full mt-1.5 w-32 rounded-xl bg-zinc-900/90 backdrop-blur-2xl border border-white/[0.16] shadow-2xl p-1 z-50 text-xs space-y-0.5">
+                          {(
+                            [
+                              { id: 'large', label: 'كبير' },
+                              { id: 'medium', label: 'متوسط' },
+                              { id: 'compact', label: 'مدمج' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-testid={`album-size-opt-${opt.id}`}
+                              onClick={() => {
+                                setGridDensity(opt.id);
+                                setSizeMenuOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-right transition-colors cursor-pointer ${
+                                gridDensity === opt.id
+                                  ? 'bg-white text-zinc-950 font-bold'
+                                  : 'text-zinc-200 hover:bg-white/[0.08]'
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              {gridDensity === opt.id && <Check className="w-3 h-3" />}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Middle: Sort By Icon Button */}
+                    <div className="relative" ref={sortMenuRef}>
+                      <button
+                        type="button"
+                        data-testid="album-sort-icon-btn"
+                        aria-label="ترتيب الوسائط"
+                        aria-expanded={sortMenuOpen}
+                        onClick={() => {
+                          setSortMenuOpen((v) => !v);
+                          setSizeMenuOpen(false);
+                        }}
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                          sortMenuOpen
+                            ? 'bg-white text-zinc-950 border-white'
+                            : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.1] text-zinc-200 hover:text-white'
+                        }`}
+                      >
+                        <ArrowUpDown className="w-3.5 h-3.5" />
+                      </button>
+                      {sortMenuOpen && (
+                        <div className="absolute left-0 top-full mt-1.5 w-32 rounded-xl bg-zinc-900/90 backdrop-blur-2xl border border-white/[0.16] shadow-2xl p-1 z-50 text-xs space-y-0.5">
+                          {(
+                            [
+                              { id: 'newest', label: 'الأحدث' },
+                              { id: 'oldest', label: 'الأقدم' },
+                              { id: 'name', label: 'الاسم' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-testid={`album-sort-opt-${opt.id}`}
+                              onClick={() => {
+                                setSortBy(opt.id);
+                                setSortMenuOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-right transition-colors cursor-pointer ${
+                                sortBy === opt.id
+                                  ? 'bg-white text-zinc-950 font-bold'
+                                  : 'text-zinc-200 hover:bg-white/[0.08]'
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              {sortBy === opt.id && <Check className="w-3 h-3" />}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. Leftmost: Multi-Select Icon Button */}
+                    <button
+                      type="button"
+                      data-testid="album-select-mode-btn"
+                      aria-label="تحديد متعدد"
+                      onClick={() => {
+                        setSelectMode((v) => !v);
+                        setSelectedIds([]);
+                        setAssignAlbumPopoverOpen(false);
+                      }}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                        selectMode
+                          ? 'bg-white text-zinc-950 border-white'
+                          : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.1] text-zinc-200 hover:text-white'
+                      }`}
+                    >
+                      <CheckSquare className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               )}
@@ -1830,8 +1789,10 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
               >
                 {visibleSections.map((sec) => (
                   <React.Fragment key={`year-sec-${sec.year}`}>
+                    {/* Large Bold Year Heading (Zero Count) */}
                     {sec.headerHeight > 0 && (
                       <div
+                        data-testid={`album-year-heading-${sec.year}`}
                         style={{
                           position: 'absolute',
                           top: `${sec.top}px`,
@@ -1839,20 +1800,37 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                           right: 0,
                           height: `${sec.headerHeight}px`,
                         }}
-                        className="flex items-center justify-between px-0.5"
+                        className="flex items-end pb-1.5 px-0.5"
                       >
                         <button
                           type="button"
                           onClick={() => scrollToYear(sec.year)}
-                          className="inline-flex items-baseline gap-2 text-zinc-200 hover:text-white transition-colors"
+                          className="text-[22px] font-extrabold font-mono text-white tracking-tight leading-none hover:text-zinc-200 transition-colors cursor-pointer"
                         >
-                          <span className="text-[13px] font-bold font-mono tracking-wide">{sec.year}</span>
-                          <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
-                            {sec.count.toLocaleString('en-US')}
-                          </span>
+                          {sec.year}
                         </button>
                       </div>
                     )}
+
+                    {/* Smaller Prominent Month Subheadings (Zero Count) */}
+                    {sec.visibleMonths.map((month) => (
+                      <div
+                        key={`month-hdr-${sec.year}-${month.monthKey}`}
+                        data-testid={`album-month-heading-${month.monthKey}`}
+                        style={{
+                          position: 'absolute',
+                          top: `${month.top}px`,
+                          left: 0,
+                          right: 0,
+                          height: `${month.height}px`,
+                        }}
+                        className="flex items-center px-0.5"
+                      >
+                        <h3 className="text-[14px] font-bold text-zinc-200/90 tracking-tight leading-none">
+                          {month.monthLabel}
+                        </h3>
+                      </div>
+                    ))}
 
                     {sec.visibleRows.map((row) =>
                       renderGalleryRow(
@@ -1915,7 +1893,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
           <div
             ref={assignPopoverRef}
             data-testid="album-multiselect-bar"
-            className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#131419]/95 backdrop-blur-2xl border border-white/[0.14] shadow-[0_14px_40px_rgba(0,0,0,0.65)] text-xs"
+            className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-2xl bg-zinc-900/85 backdrop-blur-2xl border border-white/[0.16] shadow-[0_14px_40px_rgba(0,0,0,0.6)] text-xs"
           >
             <span className="font-bold text-white tabular-nums whitespace-nowrap">
               {selectedIds.length > 0 ? `تم تحديد ${selectedIds.length}` : 'اختر العناصر'}
@@ -1930,7 +1908,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                   setSelectedIds(filteredItems.map((m) => m.id));
                 }
               }}
-              className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 font-medium transition-colors whitespace-nowrap cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-zinc-200 font-medium transition-colors whitespace-nowrap cursor-pointer"
             >
               {selectedIds.length === filteredItems.length && filteredItems.length > 0
                 ? 'إلغاء الكل'
@@ -1957,7 +1935,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
               {assignAlbumPopoverOpen && selectedIds.length > 0 && (
                 <div
                   data-testid="album-assign-virtual-popover"
-                  className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-64 rounded-2xl bg-[#111216]/98 backdrop-blur-2xl border border-white/[0.12] shadow-2xl p-2.5 space-y-2 z-50 text-right"
+                  className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-64 rounded-2xl bg-zinc-900/92 backdrop-blur-2xl border border-white/[0.16] shadow-2xl p-2.5 space-y-2 z-50 text-right"
                 >
                   <div className="px-1.5 pt-0.5 pb-1 border-b border-white/[0.07]">
                     <div className="text-[11.5px] font-bold text-white">الألبومات المخصصة</div>
@@ -2116,17 +2094,18 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
           </div>
         )}
 
-        {/* Proportional Vertical Year Timeline Scrubber Rail */}
+        {/* Proportional Vertical Year Timeline Scrubber Rail (Exact Top-of-Year Alignment + Horizontal Pointer) */}
         {showTimelineRail && (
           <aside
+            data-testid="album-timeline-rail"
             aria-label="شريط خط الزمن بالسنوات"
-            className="w-12 shrink-0 border-r border-white/[0.06] bg-[#0b0c10]/85 backdrop-blur-md flex flex-col items-center py-2 px-1 select-none relative z-20"
+            className="w-14 shrink-0 border-r border-white/[0.08] bg-black/15 backdrop-blur-md flex flex-col items-center py-2.5 px-1.5 select-none relative z-20"
           >
             <button
               type="button"
               onClick={() => scrollToY(0, 'auto')}
               aria-label="الانتقال لأول الألبوم"
-              className="w-full py-0.5 text-zinc-500 hover:text-white flex items-center justify-center transition-colors shrink-0"
+              className="w-full py-1 text-zinc-400 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               <ArrowUp className="w-3 h-3" />
             </button>
@@ -2142,15 +2121,14 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
                 if (isScrubbingRail) {
                   scrubToClientY(e.clientY);
                 } else {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const ratio = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
-                  const targetY = Math.round(ratio * maxScrollableHeight);
-                  const info = describeScrollTargetAtY(targetY);
-                  setScrubPreview({
-                    label: info.label,
-                    count: info.count,
-                    topPx: Math.round(ratio * rect.height),
-                  });
+                  const info = computeRailPreviewFromClientY(e.clientY);
+                  if (info) {
+                    setScrubPreview({
+                      label: info.label,
+                      topPx: info.topPx,
+                      ratio: info.ratio,
+                    });
+                  }
                 }
               }}
               onPointerUp={(e) => {
@@ -2167,52 +2145,87 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
               onPointerLeave={() => {
                 if (!isScrubbingRail) setScrubPreview(null);
               }}
-              className="flex-1 w-full my-1 relative cursor-ns-resize touch-none"
+              className={`flex-1 w-full my-3 relative touch-none ${
+                isScrubbingRail ? 'cursor-grabbing' : 'cursor-pointer'
+              }`}
             >
-              {/* Subtle vertical track bar + neutral white thumb indicator */}
-              <div className="absolute right-0.5 top-1 bottom-1 w-[2px] rounded-full bg-white/[0.08] pointer-events-none">
-                <div
-                  style={{ top: `${Math.round(scrollThumbRatio * 94)}%` }}
-                  className="absolute right-0 w-[2px] h-6 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.45)] transition-[top] duration-75"
-                />
-              </div>
+              {/* Subtle vertical rail spine */}
+              <div className="absolute right-0 top-0 bottom-0 w-px bg-white/[0.12] pointer-events-none" />
 
+              {/* Active Horizontal Scroll Indicator Bar (aligned 1:1 with content / totalHeight) */}
+              <div
+                data-testid="album-timeline-active-indicator"
+                style={{ top: `${(activeIndicatorRatio * 100).toFixed(2)}%` }}
+                className="absolute right-0 w-3 h-[2.5px] -translate-y-1/2 pointer-events-none transition-[top] duration-75 z-10 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]"
+              />
+
+              {/* Year Markers Anchored to Calendar Start (January) with Strict Non-Overlapping Spacing */}
               {proportionalMarkers.map((marker) => {
-                const topPx = Math.round(
-                  Math.max(8, Math.min(Math.max(24, railHeight - 10), marker.ratio * railHeight))
-                );
+                const topPercent = Math.max(0, Math.min(100, marker.ratio * 100));
                 return (
                   <button
                     key={`rail-${marker.year}`}
                     type="button"
+                    data-testid={`album-rail-year-${marker.year}`}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
-                      scrollToYear(marker.year);
+                      scrollToY(marker.sectionTop, 'auto');
                     }}
-                    style={{ top: `${topPx}px`, transform: 'translateY(-50%)' }}
-                    aria-label={`${marker.year} (${marker.count} عنصر)`}
-                    className={`absolute left-0 right-1.5 text-[10px] font-mono leading-none text-center transition-colors ${
+                    style={{ top: `${topPercent.toFixed(2)}%` }}
+                    aria-label={`الانتقال إلى بداية سنة ${marker.year}`}
+                    className={`group/yr absolute left-0 right-0 -translate-y-1/2 flex items-center justify-between gap-1 pr-0.5 pl-1 leading-none transition-colors cursor-pointer ${
                       marker.isActive
-                        ? 'text-white font-black'
-                        : 'text-zinc-500 hover:text-zinc-200 font-medium'
+                        ? 'text-white font-extrabold'
+                        : 'text-zinc-400 hover:text-zinc-100 font-medium'
                     }`}
                   >
-                    {marker.year}
+                    <span
+                      className={`h-[1.5px] rounded-full transition-all shrink-0 ${
+                        marker.isActive
+                          ? 'w-2 bg-white/0'
+                          : 'w-1.5 bg-white/25 group-hover/yr:w-2 group-hover/yr:bg-white/75'
+                      }`}
+                    />
+                    <span className="text-[10px] font-mono tabular-nums tracking-tight">
+                      {marker.year}
+                    </span>
                   </button>
                 );
               })}
 
+              {/* Horizontal Hover Pointer + Horizontal Floating Date Capsule (Zero Count) */}
               {scrubPreview && (
-                <div
-                  style={{
-                    top: `${Math.max(8, Math.min(scrubPreview.topPx - 14, Math.max(40, railHeight - 36)))}px`,
-                  }}
-                  className="absolute left-full ml-2 z-30 pointer-events-none px-3 py-1.5 rounded-xl bg-[#14151a]/95 backdrop-blur-2xl border border-white/[0.15] text-white shadow-2xl whitespace-nowrap flex items-center gap-2"
-                >
-                  <span className="text-xs font-bold text-white">{scrubPreview.label}</span>
-                  <span className="text-[10px] font-mono text-zinc-400">{scrubPreview.count}</span>
-                </div>
+                <>
+                  {/* Subtle glass highlight band behind rail without striking through digits */}
+                  <div
+                    style={{ top: `${scrubPreview.topPx}px` }}
+                    className="absolute -inset-x-1 h-5 -translate-y-1/2 rounded-md bg-white/[0.08] pointer-events-none z-0"
+                  />
+                  {/* Crisp horizontal spine pointer tick on gallery-facing edge */}
+                  <div
+                    style={{ top: `${scrubPreview.topPx}px` }}
+                    className="absolute right-0 w-3.5 h-[2px] -translate-y-1/2 bg-white rounded-full pointer-events-none z-20 shadow-[0_0_10px_rgba(255,255,255,0.7)]"
+                  />
+                  <div
+                    dir="ltr"
+                    data-testid="album-timeline-hover-capsule"
+                    style={{
+                      top: `${Math.max(14, Math.min(scrubPreview.topPx, Math.max(40, railHeight - 14)))}px`,
+                    }}
+                    className="absolute left-full ml-1.5 -translate-y-1/2 z-30 pointer-events-none flex items-center gap-1"
+                  >
+                    <span className="w-2.5 h-[1.5px] bg-white/80 rounded-full shrink-0 shadow-[0_0_6px_rgba(255,255,255,0.5)]" />
+                    <div
+                      dir="rtl"
+                      className="px-3 py-1 rounded-full bg-zinc-900/90 backdrop-blur-2xl border border-white/[0.2] text-white shadow-2xl whitespace-nowrap flex items-center"
+                    >
+                      <span className="text-[11.5px] font-bold tracking-tight text-white">
+                        {scrubPreview.label}
+                      </span>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
 
@@ -2220,7 +2233,7 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
               type="button"
               onClick={scrollToBottomEnd}
               aria-label="النزول مباشرة للأخير"
-              className="w-full py-0.5 text-zinc-500 hover:text-white flex items-center justify-center transition-colors shrink-0"
+              className="w-full py-1 text-zinc-400 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               <ArrowDown className="w-3 h-3" />
             </button>
@@ -2233,82 +2246,58 @@ export const AlbumWindow: React.FC<AlbumWindowProps> = React.memo(({
         createPortal(
         <div className="fixed inset-0 z-[130] w-screen h-screen bg-[#050505] flex flex-col overflow-hidden">
           <Suspense fallback={null}>
-          {activeLightboxItem.mediaType === 'video' ? (() => {
-            const vIdx = videoLightboxPool.findIndex((v) => v.id === activeLightboxItem.id);
-            const hasVideoSiblings = videoLightboxPool.length > 1 && vIdx >= 0;
-            return (
-              <NexusCinemaPlayer
-                key={activeLightboxItem.id}
-                title={activeLightboxItem.title}
-                url={activeLightboxItem.dataUrl}
-                originalPath={activeLightboxItem.originalPath}
-                subtitleLabel={[activeLightboxItem.folder, activeLightboxItem.fileSize].filter(Boolean).join(' · ')}
-                isFullscreenModal={true}
-                hasPrev={hasVideoSiblings}
-                hasNext={hasVideoSiblings}
-                onPrev={
-                  hasVideoSiblings
-                    ? () => {
-                        stopAllCinemaVideos();
-                        const prevVideo = videoLightboxPool[(vIdx - 1 + videoLightboxPool.length) % videoLightboxPool.length];
-                        if (prevVideo) setActiveLightboxItem(prevVideo);
-                      }
-                    : undefined
-                }
-                onNext={
-                  hasVideoSiblings
-                    ? () => {
-                        stopAllCinemaVideos();
-                        const nextVideo = videoLightboxPool[(vIdx + 1) % videoLightboxPool.length];
-                        if (nextVideo) setActiveLightboxItem(nextVideo);
-                      }
-                    : undefined
-                }
-                onClose={() => {
-                  stopAllCinemaVideos();
-                  setActiveLightboxItem(null);
-                  setIsSlideshowPlaying(false);
-                }}
-                onDeleteMedia={() => handleTrashAlbumItem(activeLightboxItem)}
-                onRevealInExplorer={
-                  activeLightboxItem.originalPath &&
-                  hasRealFilesystemPath(activeLightboxItem.originalPath)
-                    ? () => void revealFileInExplorer(activeLightboxItem.originalPath!)
-                    : undefined
-                }
-                snapshotDir={videoSnapshotDir}
-                onSnapshotSaved={(msg) => onShowToast?.(msg, 2800)}
-                onExpandToFullscreenModal={
-                  onOpenFullscreenPlayer
-                    ? () => {
-                        const item = activeLightboxItem;
-                        stopAllCinemaVideos();
-                        setActiveLightboxItem(null);
-                        onOpenFullscreenPlayer(item.title, item.dataUrl, item.originalPath, item.id);
-                      }
-                    : undefined
-                }
-              />
-            );
-          })() : (
+          {activeLightboxItem.mediaType === 'video' ? (
+            <NexusCinemaPlayer
+              key={activeLightboxItem.id}
+              title={activeLightboxItem.title}
+              url={activeLightboxItem.dataUrl}
+              originalPath={activeLightboxItem.originalPath}
+              subtitleLabel={[activeLightboxItem.folder, activeLightboxItem.fileSize].filter(Boolean).join(' · ')}
+              isFullscreenModal={true}
+              galleryNavMode={true}
+              hasPrev={lightboxPool.length > 1}
+              hasNext={lightboxPool.length > 1}
+              onPrev={lightboxPool.length > 1 ? () => handleStepLightbox('prev') : undefined}
+              onNext={lightboxPool.length > 1 ? () => handleStepLightbox('next') : undefined}
+              onClose={() => {
+                stopAllCinemaVideos();
+                setActiveLightboxItem(null);
+                setIsSlideshowPlaying(false);
+              }}
+              onDeleteMedia={() => handleTrashAlbumItem(activeLightboxItem)}
+              onOpenVideoEditor={
+                onOpenVideoEditor ? () => onOpenVideoEditor(activeLightboxItem) : undefined
+              }
+              onRevealInExplorer={
+                activeLightboxItem.originalPath &&
+                hasRealFilesystemPath(activeLightboxItem.originalPath)
+                  ? () => void revealFileInExplorer(activeLightboxItem.originalPath!)
+                  : undefined
+              }
+              snapshotDir={videoSnapshotDir}
+              onSnapshotSaved={(msg) => onShowToast?.(msg, 2800)}
+            />
+          ) : (
             <NexusPhotoViewer
               item={activeLightboxItem}
               imageSrc={resolveItemImageSrc(activeLightboxItem)}
-              galleryItems={imageLightboxPool}
+              galleryItems={lightboxPool}
               onSelectItem={(selected) => setActiveLightboxItem(selected)}
               onToggleFavorite={toggleFavorite}
               isSlideshowPlaying={isSlideshowPlaying}
               onToggleSlideshow={() => setIsSlideshowPlaying((v) => !v)}
               resolveThumbUrl={(it) =>
-                buildAlbumImageThumbUrl(it.dataUrl, it.originalPath, 220) || resolveItemImageSrc(it)
+                it.mediaType === 'video'
+                  ? it.thumbnailUrl || buildAlbumVideoThumbUrl(it.dataUrl, it.originalPath, 220) || ''
+                  : buildAlbumImageThumbUrl(it.dataUrl, it.originalPath, 220) || resolveItemImageSrc(it)
               }
               resolveFullUrl={resolveItemImageSrc}
               onClose={() => {
                 setActiveLightboxItem(null);
                 setIsSlideshowPlaying(false);
               }}
-              hasPrev={imageLightboxPool.length > 1}
-              hasNext={imageLightboxPool.length > 1}
+              hasPrev={lightboxPool.length > 1}
+              hasNext={lightboxPool.length > 1}
               onPrev={() => handleStepLightbox('prev')}
               onNext={() => handleStepLightbox('next')}
               onDeleteItem={handleTrashAlbumItem}

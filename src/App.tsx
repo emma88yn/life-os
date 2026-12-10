@@ -56,6 +56,7 @@ import type {
   MediaItem,
   NexusDatabase,
   NoteItem,
+  SettingsTabId,
   TaskItem,
   TvEpisode,
   WindowConfigItem,
@@ -94,6 +95,7 @@ import {
   resolveDesktopWindowLayer,
   resolveDisplayImageUrl,
   resolvePostDeleteViewerItem,
+  resolveSettingsTabForContext,
   sanitizeExternalHttpUrl,
   selectMusicLibraryContinueListeningItem,
   shouldAutoFullscreenWindow,
@@ -221,9 +223,7 @@ export default function App() {
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>('win-notes');
   const [inlineEditMode, setInlineEditMode] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
-  const [adminInitialTab, setAdminInitialTab] = useState<
-    'windows' | 'album' | 'design' | 'folders' | 'system'
-  >('windows');
+  const [adminInitialTab, setAdminInitialTab] = useState<SettingsTabId>('home');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [vaultToast, setVaultToast] = useState<string | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -1005,9 +1005,18 @@ export default function App() {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && (keyLower === 's' || code === 'KeyS')) {
+        e.preventDefault();
+        const contextualTab = resolveSettingsTabForContext(activeNavTab, maximizedWindowId);
+        setAdminInitialTab(contextualTab);
+        setAdminModalOpen((v) => !v);
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && (e.key === ',' || code === 'Comma')) {
         e.preventDefault();
-        setAdminInitialTab('windows');
+        const contextualTab = resolveSettingsTabForContext(activeNavTab, maximizedWindowId);
+        setAdminInitialTab(contextualTab);
         setAdminModalOpen((v) => !v);
         return;
       }
@@ -1452,15 +1461,26 @@ export default function App() {
     [enterCinemaAutoFullscreen, recordVideoPlayback]
   );
 
-  const handleOpenFolderManager = useCallback(() => {
-    setAdminInitialTab('folders');
+  const openSettingsTab = useCallback((tab: SettingsTabId) => {
+    setAdminInitialTab(tab);
     setAdminModalOpen(true);
   }, []);
 
   const handleOpenAlbumSettings = useCallback(() => {
-    setAdminInitialTab('album');
-    setAdminModalOpen(true);
-  }, []);
+    openSettingsTab('album');
+  }, [openSettingsTab]);
+
+  const handleOpenLibrarySettings = useCallback(() => {
+    openSettingsTab('library');
+  }, [openSettingsTab]);
+
+  const handleOpenSeriesSettings = useCallback(() => {
+    openSettingsTab('series');
+  }, [openSettingsTab]);
+
+  const handleOpenMusicSettings = useCallback(() => {
+    openSettingsTab('music');
+  }, [openSettingsTab]);
 
   const handleRescanMediaWatched = useCallback(async () => {
     const res = await rescanWatchedFolders('media', dbRef.current);
@@ -1591,7 +1611,7 @@ export default function App() {
   }, [activeFullWindowId, isLoaded, autoSyncWindowOnEnter]);
 
   const handleSyncVault = async () => {
-    setAdminInitialTab('folders');
+    setAdminInitialTab('system');
     setAdminModalOpen(true);
     await saveDatabaseToStorage(db);
     showVaultToast(
@@ -2321,7 +2341,7 @@ export default function App() {
   const handleOpenPlannerHome = useCallback(() => navigateTo('PLANNER', 'today'), [navigateTo]);
   const handleOpenFocusFromClock = useCallback(() => openFocusMode(), [openFocusMode]);
   const handleOpenSettingsFromClock = useCallback(() => {
-    setAdminInitialTab('windows');
+    setAdminInitialTab('home');
     setAdminModalOpen(true);
   }, []);
   const handleToggleHomeTask = useCallback(
@@ -2483,9 +2503,18 @@ export default function App() {
               onEnterMediaWindow={handleEnterAlbumWindow}
               onMemoryPurged={handleMediaMemoryPurged}
               onOpenFullscreenPlayer={handleOpenMediaFullscreen}
+              onOpenVideoEditor={(item) => {
+                setVideoEditorTarget({
+                  title: item.title,
+                  url: item.dataUrl,
+                  originalPath: item.originalPath,
+                  albumMediaId: item.id,
+                  isAlbumItem: true,
+                });
+              }}
               onLightboxFullscreenChange={setAlbumLightboxOpen}
               onRescanWatched={handleRescanMediaWatched}
-              onOpenFolderManager={handleOpenFolderManager}
+              onOpenFolderManager={handleOpenAlbumSettings}
               onShowToast={showVaultToast}
               videoSnapshotDir={db.videoSnapshotDir}
             />
@@ -2499,7 +2528,7 @@ export default function App() {
               isMaximized={isMax}
               onToggleMaximize={toggleMaximize}
               onRescanWatched={handleRescanBooksWatched}
-              onOpenFolderManager={handleOpenFolderManager}
+              onOpenFolderManager={handleOpenLibrarySettings}
               externalOpenBook={externalOpenBook}
               onActiveBookChange={handleActiveBookChange}
             />
@@ -2514,7 +2543,7 @@ export default function App() {
               onToggleMaximize={toggleMaximize}
               onOpenFullscreenPlayer={handleOpenSeriesFullscreen}
               onRescanWatched={handleRescanTvWatched}
-              onOpenFolderManager={handleOpenFolderManager}
+              onOpenFolderManager={handleOpenSeriesSettings}
               videoSnapshotDir={db.videoSnapshotDir}
               onShowToast={showVaultToast}
             />
@@ -2547,7 +2576,7 @@ export default function App() {
               onChangeAmbientVolume={setAmbientVolume}
               onChangeAudioTracks={handleChangeAudioTracks}
               onRescanWatched={handleRescanMusicWatched}
-              onOpenFolderManager={handleOpenFolderManager}
+              onOpenFolderManager={handleOpenMusicSettings}
               onBackHome={() => navigateTo('HOME')}
               onShowToast={showVaultToast}
             />
@@ -2708,7 +2737,7 @@ export default function App() {
     root.style.setProperty('--nexus-radius', `${Math.max(14, design.cardRadiusPx || 22)}px`);
     root.style.setProperty('--nexus-grid-gap', `${Math.max(10, design.gridGapPx || 16)}px`);
 
-    if (isDesktopHomeSurface && desktopShellStatus.config.transparentWidgets) {
+    if (desktopShellEnabled && desktopShellStatus.config.transparentWidgets) {
       const shellTokens = computeDesktopShellGlassTokens(
         desktopWidgetOpacity,
         design.cardBlurPx || 22
@@ -2794,7 +2823,7 @@ export default function App() {
   }, [
     resolvedWallpaper,
     isAdaptiveGlass,
-    isDesktopHomeSurface,
+    desktopShellEnabled,
     desktopShellStatus.config.transparentWidgets,
     desktopWidgetOpacity,
     design.surfaceColor,
@@ -2847,9 +2876,7 @@ export default function App() {
               backgroundImage: `url(${resolvedWallpaper})`,
               opacity: useWindowsWallpaperSync
                 ? 1
-                : isDesktopHomeSurface
-                  ? Math.max(0.55, 1 - design.wallpaperDim * 0.5)
-                  : Math.max(0.45, 1 - design.wallpaperDim * 0.6),
+                : Math.max(0.55, 1 - design.wallpaperDim * 0.5),
             }}
           />
         );
@@ -2864,14 +2891,13 @@ export default function App() {
         preload="metadata"
       />
 
-      {/* Layer 2: Calm Neutral Vignette for Glass Depth (removed in transparent Windows desktop mode so real wallpaper shines clearly) */}
+      {/* Layer 2: Calm Neutral Vignette for Glass Depth (identical translucency across Home and all windows) */}
       {!isPureTransparentPassThrough && !useWindowsWallpaperSync && !hidePreloadNavyFlash && (
         <div
           className="fixed inset-0 pointer-events-none z-0"
           style={{
-            background: isDesktopHomeSurface
-              ? 'linear-gradient(180deg, rgba(14, 16, 20, 0.14) 0%, rgba(14, 16, 20, 0.34) 100%)'
-              : 'linear-gradient(180deg, rgba(14, 16, 20, 0.22) 0%, rgba(14, 16, 20, 0.44) 100%)',
+            background:
+              'linear-gradient(180deg, rgba(14, 16, 20, 0.14) 0%, rgba(14, 16, 20, 0.34) 100%)',
           }}
         />
       )}
@@ -2887,7 +2913,7 @@ export default function App() {
         {ambientPopoverOpen && (
           <div
             ref={ambientPopoverRef}
-            className="fixed bottom-5 right-4 lg:right-24 z-40 w-72 rounded-2xl bg-[#0b0c10]/95 backdrop-blur-2xl border border-white/[0.1] shadow-2xl p-4 space-y-3 text-xs"
+            className="fixed bottom-5 right-4 lg:right-24 z-40 w-72 rounded-2xl bg-zinc-900/75 backdrop-blur-2xl border border-white/15 shadow-2xl p-4 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
               <div className="flex items-center gap-2 font-bold text-white">
@@ -2944,7 +2970,7 @@ export default function App() {
         {scratchpadOpen && (
           <div
             ref={scratchpadRef}
-            className="fixed top-4 left-5 z-40 w-80 sm:w-96 rounded-2xl bg-[#0b0c10]/95 backdrop-blur-2xl border border-white/[0.1] shadow-2xl p-4 text-zinc-100 space-y-3"
+            className="fixed top-4 left-5 z-40 w-80 sm:w-96 rounded-2xl bg-zinc-900/75 backdrop-blur-2xl border border-white/15 shadow-2xl p-4 text-zinc-100 space-y-3"
           >
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
               <div className="flex items-center gap-2 text-xs font-bold text-zinc-100">
@@ -3045,7 +3071,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setAdminInitialTab('windows');
+                  setAdminInitialTab('home');
                   setAdminModalOpen(true);
                 }}
                 className="flex items-center gap-1 px-3 py-1 rounded-xl bg-zinc-200 hover:bg-white text-zinc-950 font-extrabold"
@@ -3079,7 +3105,7 @@ export default function App() {
         {vaultToast && (
           <div
             data-testid="nexus-vault-toast"
-            className="fixed bottom-5 left-5 z-[2500] px-4 py-2.5 rounded-xl bg-[#0e1015]/95 backdrop-blur-xl border border-white/[0.12] text-zinc-100 text-xs font-semibold shadow-2xl flex items-center gap-2"
+            className="fixed bottom-5 left-5 z-[2500] px-4 py-2.5 rounded-xl bg-zinc-900/75 backdrop-blur-2xl border border-white/15 text-zinc-100 text-xs font-semibold shadow-2xl flex items-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4 text-zinc-300 shrink-0" />
             <span>{vaultToast}</span>
@@ -3468,6 +3494,12 @@ export default function App() {
                   <span className="text-slate-300">البحث الشامل والأوامر</span>
                   <kbd className="px-2 py-0.5 rounded bg-white/[0.08] text-slate-100 font-mono text-[11px]">
                     Ctrl + K
+                  </kbd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-300">إعدادات النافذة الحالية</span>
+                  <kbd className="px-2 py-0.5 rounded bg-white/[0.08] text-slate-100 font-mono text-[11px]">
+                    Ctrl + S
                   </kbd>
                 </div>
                 <div className="flex items-center justify-between">

@@ -225,6 +225,14 @@ import {
   toggleAlbumFolderHiddenFromBar,
   getVisibleDiskFoldersForAlbumBar,
   countMediaInCustomVirtualAlbum,
+  toggleCustomVirtualAlbumHidden,
+  getVisibleCustomVirtualAlbumsForBar,
+  resolveTimelineContentYFromRatio,
+  resolveTimelineIndicatorRatio,
+  resolveTimelinePeriodAtContentY,
+  resolveSettingsTabForContext,
+  extractArabicMonthName,
+  resolveAlbumUnifiedStep,
 } from './nexusLogic.ts';
 
 test('sliceMediaBatch loads latest 12 items in Home mini-window and 48-item batches when Album is entered', () => {
@@ -4229,6 +4237,235 @@ test('Official NEXUS icon assets (SVG/PNG/ICO) and isolated per-window modular f
   }
   assert.equal(appSource.includes('setLiveNow'), false);
 });
+
+test('Album timeline groupByMonth produces Year + Arabic Month headings and 1:1 aligned timeline scrubber math', () => {
+  const mkItem = (id: string, dateTaken: string): MediaItem => ({
+    id,
+    title: id,
+    dateTaken,
+    year: dateTaken.slice(0, 4),
+    fileSize: '1.2 MB',
+    place: '',
+    virtualAlbums: [],
+    resolution: '1600x1200',
+    tags: [],
+    notes: '',
+    palette: [],
+    folder: 'كاميرا',
+    mediaType: 'image',
+    dataUrl: `/img/${id}.jpg`,
+    width: 1600,
+    height: 1200,
+    aspectRatio: 1600 / 1200,
+  });
+
+  const items: MediaItem[] = [
+    mkItem('a1', '2026-12-10'),
+    mkItem('a2', '2026-12-08'),
+    mkItem('a3', '2026-11-20'),
+    mkItem('a4', '2026-11-15'),
+    mkItem('b1', '2025-05-12'),
+    mkItem('b2', '2025-05-09'),
+    mkItem('b3', '2025-01-03'),
+    mkItem('c1', '2024-08-22'),
+  ];
+
+  const aspectRatios: Record<string, number> = Object.fromEntries(
+    items.map((it) => [it.id, it.aspectRatio || 4 / 3])
+  );
+
+  const layout = computeGalleryTimelineLayout(items, aspectRatios, 1200, {
+    targetRowHeight: 280,
+    gap: 8,
+    headerHeight: 48,
+    sectionGap: 20,
+    groupByMonth: true,
+    monthHeaderHeight: 30,
+    monthGap: 10,
+  });
+
+  assert.deepEqual(
+    layout.sections.map((s) => s.year),
+    ['2026', '2025', '2024']
+  );
+
+  // 2026 has December then November
+  assert.deepEqual(
+    (layout.sections[0].months || []).map((m) => m.monthLabel),
+    ['ديسمبر', 'نوفمبر']
+  );
+  // 2025 has May then January
+  assert.deepEqual(
+    (layout.sections[1].months || []).map((m) => m.monthLabel),
+    ['مايو', 'يناير']
+  );
+  assert.equal(extractArabicMonthName({ dateTaken: '2025-05-12' }), 'مايو');
+
+  // Every month header sits below its year header and above the rows that belong to it
+  for (const sec of layout.sections) {
+    assert.ok((sec.months || []).length > 0);
+    assert.ok(sec.months![0].top >= sec.top + 48);
+    assert.ok(sec.height > 48);
+  }
+
+  // Unified 1:1 coordinate system: hovering on 2025 marker MUST resolve to 2025 (never 2026!)
+  const markers = computeProportionalYearMarkers(layout.sections, layout.totalHeight, 600, '2025', 26);
+  const marker2025 = markers.find((m) => m.year === '2025');
+  const sec2025 = layout.sections.find((s) => s.year === '2025')!;
+  assert.ok(marker2025);
+
+  const exact2025Ratio = resolveTimelineIndicatorRatio(sec2025.top, layout.totalHeight);
+  assert.equal(
+    Math.abs(marker2025!.ratio - exact2025Ratio) < 0.0001,
+    true,
+    '2025 marker ratio must match 1:1 indicator ratio at sec2025.top'
+  );
+
+  const hoveredY = resolveTimelineContentYFromRatio(marker2025!.ratio, layout.totalHeight);
+  const resolvedPeriod = resolveTimelinePeriodAtContentY(layout.sections, hoveredY);
+  assert.ok(resolvedPeriod);
+  assert.equal(resolvedPeriod!.year, '2025');
+  assert.equal(resolvedPeriod!.monthLabel, 'مايو');
+  assert.equal(resolvedPeriod!.fullLabel, 'مايو 2025');
+});
+
+test('AlbumConfig defaults to large photo size and supports hiding/showing custom virtual albums in the bar', () => {
+  const initialCfg = normalizeAlbumConfig(undefined);
+  assert.equal(initialCfg.defaultGridDensity, 'large');
+  assert.deepEqual(initialCfg.hiddenCustomAlbumIds, []);
+
+  const created1 = createCustomVirtualAlbum(initialCfg, 'رحلاتي');
+  assert.ok(created1.created);
+  const created2 = createCustomVirtualAlbum(created1.config, 'أعمالي');
+  assert.ok(created2.created);
+
+  let cfg = created2.config;
+  assert.deepEqual(
+    getVisibleCustomVirtualAlbumsForBar(cfg).map((a) => a.name),
+    ['رحلاتي', 'أعمالي']
+  );
+
+  // Hide first custom album from bar
+  cfg = toggleCustomVirtualAlbumHidden(cfg, created1.created!.id);
+  assert.deepEqual(cfg.hiddenCustomAlbumIds, [created1.created!.id]);
+  assert.deepEqual(
+    getVisibleCustomVirtualAlbumsForBar(cfg).map((a) => a.name),
+    ['أعمالي']
+  );
+
+  // Deleting a hidden custom album also cleans up hiddenCustomAlbumIds
+  const delRes = deleteCustomVirtualAlbum(cfg, [], created1.created!.id);
+  assert.deepEqual(delRes.config.hiddenCustomAlbumIds, []);
+  assert.equal(delRes.config.customAlbums.length, 1);
+
+  // Preserves valid non-default density when saved
+  const compactCfg = normalizeAlbumConfig({ ...cfg, defaultGridDensity: 'compact' });
+  assert.equal(compactCfg.defaultGridDensity, 'compact');
+});
+
+test('resolveSettingsTabForContext maps Ctrl+S directly to the currently active window section', () => {
+  assert.equal(resolveSettingsTabForContext('HOME', null), 'home');
+  assert.equal(resolveSettingsTabForContext('win-album', null), 'album');
+  assert.equal(resolveSettingsTabForContext('win-notes', null), 'notes');
+  assert.equal(resolveSettingsTabForContext('win-library', null), 'library');
+  assert.equal(resolveSettingsTabForContext('win-series', null), 'series');
+  assert.equal(resolveSettingsTabForContext('win-music', null), 'music');
+  assert.equal(resolveSettingsTabForContext('PLANNER', null), 'planner');
+  assert.equal(resolveSettingsTabForContext('win-tasks', null), 'planner');
+  assert.equal(resolveSettingsTabForContext('win-manga', null), 'manga');
+  // Maximized window overrides HOME nav tab
+  assert.equal(resolveSettingsTabForContext('HOME', 'win-series'), 'series');
+  assert.equal(resolveSettingsTabForContext('HOME', 'win-album'), 'album');
+});
+
+test('Timeline year-start mode anchors markers to January with non-overlapping bottom spacing and unified photo/video Album stepping', () => {
+  const mkItem = (id: string, dateTaken: string, mediaType: 'image' | 'video' = 'image'): MediaItem => ({
+    id,
+    title: id,
+    dateTaken,
+    year: dateTaken.slice(0, 4),
+    fileSize: '1.2 MB',
+    place: '',
+    virtualAlbums: [],
+    resolution: '1600x1200',
+    tags: [],
+    notes: '',
+    palette: [],
+    folder: 'كاميرا',
+    mediaType,
+    dataUrl: mediaType === 'video' ? `/vid/${id}.mp4` : `/img/${id}.jpg`,
+    width: 1600,
+    height: 1200,
+    aspectRatio: 1600 / 1200,
+  });
+
+  const items: MediaItem[] = [
+    mkItem('p26-12', '2026-12-10', 'image'),
+    mkItem('p26-01', '2026-01-05', 'video'),
+    mkItem('p25-12', '2025-12-15', 'image'),
+    mkItem('p25-04', '2025-04-10', 'video'),
+    mkItem('p25-01', '2025-01-03', 'image'),
+    mkItem('p24-12', '2024-12-20', 'image'),
+    mkItem('p24-06', '2024-06-11', 'video'),
+    mkItem('p24-01', '2024-01-08', 'image'),
+    mkItem('p12-01', '2012-01-01', 'image'),
+    mkItem('p86-01', '1986-01-01', 'image'),
+  ];
+  const ratios: Record<string, number> = {};
+  for (const it of items) ratios[it.id] = 4 / 3;
+
+  const layout = computeGalleryTimelineLayout(items, ratios, 1100, {
+    groupByYear: true,
+    groupByMonth: true,
+    headerHeight: 48,
+    monthHeaderHeight: 32,
+    sortDirection: 'desc',
+  });
+
+  const markers = computeProportionalYearMarkers(
+    layout.sections,
+    layout.totalHeight,
+    520,
+    '2025',
+    28,
+    'year-start'
+  );
+
+  // Hovering on 2024 marker MUST resolve to يناير 2024 (NOT ديسمبر 2024!)
+  const marker2024 = markers.find((m) => m.year === '2024');
+  assert.ok(marker2024, 'Expected 2024 marker');
+  const y2024 = resolveTimelineContentYFromRatio(marker2024!.ratio, layout.totalHeight);
+  const p2024 = resolveTimelinePeriodAtContentY(layout.sections, y2024);
+  assert.equal(p2024?.fullLabel, 'يناير 2024');
+
+  // Every consecutive pair of visible markers maintains clean visual spacing (no 2012/1986 jam)
+  for (let i = 1; i < markers.length; i++) {
+    const gapPx = (markers[i].ratio - markers[i - 1].ratio) * 520;
+    assert.ok(gapPx >= 20, `Expected non-overlapping gap between ${markers[i - 1].year} and ${markers[i].year}, got ${gapPx}`);
+  }
+
+  // Unified photo + video stepping works seamlessly across mixed types
+  assert.equal(resolveAlbumUnifiedStep(items, 'p26-12', 'next')?.id, 'p26-01');
+  assert.equal(resolveAlbumUnifiedStep(items, 'p26-01', 'next')?.id, 'p25-12');
+  assert.equal(resolveAlbumUnifiedStep(items, 'p25-12', 'prev')?.id, 'p26-01');
+  assert.equal(resolveAlbumUnifiedStep(items, 'p26-01', 'prev')?.id, 'p26-12');
+
+  // galleryNavMode routes plain ArrowRight/ArrowLeft to prev/next item while keeping normal player behavior unchanged
+  assert.equal(
+    resolvePlayerKeyboardAction({ key: 'ArrowRight', hasPrev: true, galleryNavMode: true }),
+    'prev-episode'
+  );
+  assert.equal(
+    resolvePlayerKeyboardAction({ key: 'ArrowLeft', hasNext: true, galleryNavMode: true }),
+    'next-episode'
+  );
+  assert.equal(
+    resolvePlayerKeyboardAction({ key: 'ArrowRight', hasPrev: true, galleryNavMode: false }),
+    'seek-forward'
+  );
+});
+
+
 
 
 

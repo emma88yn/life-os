@@ -313,17 +313,13 @@ export const LibraryWindow: React.FC<LibraryWindowProps> = React.memo(({
   }, [books]);
 
   return (
-    <div
-      className={`flex flex-col h-full text-zinc-100 select-none relative ${
-        isMaximized ? 'bg-[#090a0d]' : ''
-      }`}
-    >
+    <div className="flex flex-col h-full text-zinc-100 select-none relative bg-transparent">
       {/* Pure Minimal Top Bar (ZERO extra buttons beside WindowExitButton when maximized) */}
       <header
         data-testid="library-top-bar"
         className={`flex items-center justify-between gap-2 shrink-0 z-30 ${
           isMaximized
-            ? 'h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl'
+            ? 'h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl'
             : 'px-3 py-2 border-b border-white/[0.08] bg-white/[0.02]'
         }`}
       >
@@ -335,9 +331,6 @@ export const LibraryWindow: React.FC<LibraryWindowProps> = React.memo(({
           >
             المكتبة
           </h1>
-          <span className="text-[11px] font-mono tabular-nums text-zinc-400 truncate">
-            {isMaximized ? `${books.length} كتاب · متوسط ${avgProgress}%` : `${books.length} · ${avgProgress}%`}
-          </span>
         </div>
 
         {onToggleMaximize &&
@@ -358,7 +351,7 @@ export const LibraryWindow: React.FC<LibraryWindowProps> = React.memo(({
       {/* Workspace Toolbar: Status Filter, Search & Add/Sync Menu */}
       <div
         data-testid="library-workspace-toolbar"
-        className="shrink-0 px-4 py-2.5 border-b border-white/[0.07] bg-[#0b0c10] flex flex-wrap items-center justify-between gap-2.5 z-20"
+        className="shrink-0 px-4 py-2.5 border-b border-white/[0.08] bg-black/15 flex flex-wrap items-center justify-between gap-2.5 z-20"
       >
         <div className="flex items-center gap-1.5">
           {([
@@ -397,7 +390,7 @@ export const LibraryWindow: React.FC<LibraryWindowProps> = React.memo(({
                 onChange={(e) => setBookSearchQuery(e.target.value)}
                 placeholder="ابحث بالاسم أو المؤلف..."
                 aria-label="ابحث في الكتب"
-                className="w-full h-8 bg-[#111216] border border-white/[0.08] rounded-lg pr-8 pl-2.5 text-[11.5px] text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/25 transition-colors"
+                className="w-full h-8 bg-black/25 border border-white/[0.1] rounded-lg pr-8 pl-2.5 text-[11.5px] text-white placeholder:text-zinc-400 focus:outline-none focus:border-white/30 transition-colors"
               />
             </div>
           )}
@@ -418,7 +411,7 @@ export const LibraryWindow: React.FC<LibraryWindowProps> = React.memo(({
               <span>إضافة</span>
             </button>
             {addMenuOpen && (
-              <div className="absolute left-0 top-full mt-1.5 w-52 rounded-xl bg-[#111216] border border-white/[0.12] shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
+              <div className="absolute left-0 top-full mt-1.5 w-52 rounded-xl bg-zinc-900/85 backdrop-blur-2xl border border-white/15 shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -492,7 +485,7 @@ export const LibraryWindow: React.FC<LibraryWindowProps> = React.memo(({
       {/* Books Grid */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col">
         {filteredBooks.length === 0 ? (
-          <div className="max-w-lg mx-auto w-full my-auto border border-white/[0.07] bg-[#111216] rounded-2xl px-8 py-12 flex flex-col items-center justify-center text-center gap-4">
+          <div className="max-w-lg mx-auto w-full my-auto border border-white/[0.1] bg-white/[0.04] backdrop-blur-xl rounded-2xl px-8 py-12 flex flex-col items-center justify-center text-center gap-4">
             <div className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.09] flex items-center justify-center text-zinc-300">
               <BookOpen className="w-5 h-5" />
             </div>
@@ -546,7 +539,7 @@ export const LibraryWindow: React.FC<LibraryWindowProps> = React.memo(({
                 key={book.id}
                 type="button"
                 onClick={() => handleOpenBook(book)}
-                className="group text-right bg-[#111216] hover:bg-[#16181e] border border-white/[0.07] hover:border-white/[0.16] rounded-2xl p-4 flex flex-col justify-between gap-4 transition-colors cursor-pointer"
+                className="group text-right bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] hover:border-white/[0.18] rounded-2xl p-4 flex flex-col justify-between gap-4 transition-colors cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-3 w-full">
                   <div className="min-w-0 flex-1">
@@ -622,8 +615,8 @@ export const LibraryWindow: React.FC<LibraryWindowProps> = React.memo(({
 
       {/* Clean Text Reader Overlay */}
       {activeBook && !isPdfBook(activeBook) && (
-        <div className="absolute inset-0 z-30 bg-[#090a0d]/95 backdrop-blur-2xl flex flex-col">
-          <div className="h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11] flex items-center justify-between gap-2 shrink-0">
+        <div className="absolute inset-0 z-30 bg-zinc-900/75 backdrop-blur-2xl flex flex-col">
+          <div className="h-12 px-5 border-b border-white/[0.1] bg-white/[0.04] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <BookOpen className="w-4 h-4 text-zinc-400 shrink-0" />
               <span className="text-[13.5px] font-bold text-white truncate">{activeBook.title}</span>

@@ -541,11 +541,27 @@ export interface CustomVirtualAlbum {
   createdAt?: string;
 }
 
+export type AlbumGridDensity = 'large' | 'medium' | 'compact';
+
 export interface AlbumConfig {
   hiddenFromAllFolders: string[];
   hiddenAlbumFolders: string[];
+  hiddenCustomAlbumIds?: string[];
+  defaultGridDensity?: AlbumGridDensity;
   customAlbums: CustomVirtualAlbum[];
 }
+
+export type SettingsTabId =
+  | 'home'
+  | 'album'
+  | 'notes'
+  | 'library'
+  | 'series'
+  | 'music'
+  | 'planner'
+  | 'manga'
+  | 'design'
+  | 'system';
 
 export interface NexusDatabase {
   notes: NoteItem[];

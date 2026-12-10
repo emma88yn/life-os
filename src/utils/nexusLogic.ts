@@ -1,5 +1,6 @@
 import type {
   AlbumConfig,
+  AlbumGridDensity,
   AnnualGoal,
   AudioTrackItem,
   BlockType,
@@ -33,6 +34,7 @@ import type {
   NoteProperty,
   NotePropertyType,
   NotionBlockColor,
+  SettingsTabId,
   TaskItem,
   TaskRecurrence,
   TvEpisode,
@@ -4997,12 +4999,20 @@ export interface GalleryTimelineRow<T> extends JustifiedGalleryRow<T> {
   rowIndex: number;
 }
 
+export interface GalleryMonthHeader {
+  monthKey: string;
+  monthLabel: string;
+  top: number;
+  height: number;
+}
+
 export interface GalleryYearSection<T> {
   year: string;
   count: number;
   top: number;
   height: number;
   headerHeight: number;
+  months?: GalleryMonthHeader[];
   rows: GalleryTimelineRow<T>[];
 }
 
@@ -5017,6 +5027,9 @@ export interface GalleryTimelineLayoutOptions {
   headerHeight?: number;
   sectionGap?: number;
   groupByYear?: boolean;
+  groupByMonth?: boolean;
+  monthHeaderHeight?: number;
+  monthGap?: number;
   sortDirection?: 'desc' | 'asc';
 }
 
@@ -5031,8 +5044,32 @@ export function extractMediaYearLabel(item: { year?: string; dateTaken?: string 
   return 'أخرى';
 }
 
+export function extractMediaMonthKey(item: { year?: string; dateTaken?: string } | null | undefined): string {
+  const dateStr = String(item?.dateTaken || '').trim();
+  const match = dateStr.match(/^((?:19|20)\d{2})-(\d{1,2})/);
+  if (match) {
+    const monthNum = Number(match[2]);
+    if (monthNum >= 1 && monthNum <= 12) {
+      return `${match[1]}-${String(monthNum).padStart(2, '0')}`;
+    }
+  }
+  return 'unknown';
+}
+
+export function extractArabicMonthName(item: { year?: string; dateTaken?: string } | null | undefined): string {
+  const dateStr = String(item?.dateTaken || '').trim();
+  const match = dateStr.match(/^((?:19|20)\d{2})-(\d{1,2})/);
+  if (match) {
+    const monthNum = Number(match[2]);
+    if (monthNum >= 1 && monthNum <= 12) {
+      return ARABIC_GREGORIAN_MONTHS[monthNum - 1];
+    }
+  }
+  return '';
+}
+
 /**
- * تبني تخطيط المعرض المجمّع حسب السنوات مع إحداثيات عمودية دقيقة للقفز الفوري (Virtualized Year Timeline Layout)
+ * تبني تخطيط المعرض المجمّع حسب السنوات (والأشهر اختيارياً) مع إحداثيات عمودية دقيقة للقفز الفوري (Virtualized Year Timeline Layout)
  * على غرار معرض صور ويندوز، بحيث يدعم آلاف الصور والفيديوهات بدون تعليق أو انتظار تحميل دفعات.
  */
 export function computeGalleryTimelineLayout<T extends { id: string; year?: string; dateTaken?: string }>(
@@ -5048,7 +5085,10 @@ export function computeGalleryTimelineLayout<T extends { id: string; year?: stri
   const targetRowHeight = options.targetRowHeight ?? 215;
   const safeGap = Math.max(0, Math.round(options.gap ?? 10));
   const groupByYear = options.groupByYear !== false;
+  const groupByMonth = Boolean(groupByYear && options.groupByMonth);
   const safeHeaderHeight = groupByYear ? Math.max(0, Math.round(options.headerHeight ?? 42)) : 0;
+  const safeMonthHeaderHeight = groupByMonth ? Math.max(0, Math.round(options.monthHeaderHeight ?? 32)) : 0;
+  const safeMonthGap = groupByMonth ? Math.max(0, Math.round(options.monthGap ?? 14)) : 0;
   const safeSectionGap = Math.max(0, Math.round(options.sectionGap ?? 18));
   const sortDirection = options.sortDirection === 'asc' ? 'asc' : 'desc';
 
@@ -5090,27 +5130,93 @@ export function computeGalleryTimelineLayout<T extends { id: string; year?: stri
   for (let sIdx = 0; sIdx < groups.length; sIdx++) {
     const group = groups[sIdx];
     const sectionTop = Math.round(cursorY * 10) / 10;
-    const rawRows = computeJustifiedGalleryRows(
-      group.items,
-      aspectRatios,
-      containerWidth,
-      targetRowHeight,
-      safeGap
-    );
-
     let rowY = sectionTop + safeHeaderHeight;
-    const timelineRows: GalleryTimelineRow<T>[] = new Array(rawRows.length);
-    for (let rIdx = 0; rIdx < rawRows.length; rIdx++) {
-      const rawRow = rawRows[rIdx];
-      timelineRows[rIdx] = {
-        ...rawRow,
-        top: Math.round(rowY * 10) / 10,
-        rowIndex: rIdx,
-      };
-      rowY += rawRow.height + safeGap;
+    const timelineRows: GalleryTimelineRow<T>[] = [];
+    const monthHeaders: GalleryMonthHeader[] = [];
+
+    if (!groupByMonth) {
+      const rawRows = computeJustifiedGalleryRows(
+        group.items,
+        aspectRatios,
+        containerWidth,
+        targetRowHeight,
+        safeGap
+      );
+      for (let rIdx = 0; rIdx < rawRows.length; rIdx++) {
+        const rawRow = rawRows[rIdx];
+        timelineRows.push({
+          ...rawRow,
+          top: Math.round(rowY * 10) / 10,
+          rowIndex: rIdx,
+        });
+        rowY += rawRow.height + safeGap;
+      }
+      if (rawRows.length > 0) {
+        rowY -= safeGap;
+      }
+    } else {
+      const monthMap = new Map<string, T[]>();
+      for (let i = 0; i < group.items.length; i++) {
+        const item = group.items[i];
+        const mKey = extractMediaMonthKey(item);
+        let mBucket = monthMap.get(mKey);
+        if (!mBucket) {
+          mBucket = [];
+          monthMap.set(mKey, mBucket);
+        }
+        mBucket.push(item);
+      }
+
+      const sortedMonthKeys = Array.from(monthMap.keys()).sort((a, b) => {
+        if (a === 'unknown' && b === 'unknown') return 0;
+        if (a === 'unknown') return 1;
+        if (b === 'unknown') return -1;
+        return sortDirection === 'asc' ? (a < b ? -1 : a > b ? 1 : 0) : (b < a ? -1 : b > a ? 1 : 0);
+      });
+
+      let runningRowIndex = 0;
+      for (let mIdx = 0; mIdx < sortedMonthKeys.length; mIdx++) {
+        const mKey = sortedMonthKeys[mIdx];
+        const mItems = monthMap.get(mKey) || [];
+        if (mItems.length === 0) continue;
+
+        const mLabel = extractArabicMonthName(mItems[0]);
+        if (mLabel && safeMonthHeaderHeight > 0) {
+          monthHeaders.push({
+            monthKey: mKey,
+            monthLabel: mLabel,
+            top: Math.round(rowY * 10) / 10,
+            height: safeMonthHeaderHeight,
+          });
+          rowY += safeMonthHeaderHeight;
+        }
+
+        const rawRows = computeJustifiedGalleryRows(
+          mItems,
+          aspectRatios,
+          containerWidth,
+          targetRowHeight,
+          safeGap
+        );
+        for (let rIdx = 0; rIdx < rawRows.length; rIdx++) {
+          const rawRow = rawRows[rIdx];
+          timelineRows.push({
+            ...rawRow,
+            top: Math.round(rowY * 10) / 10,
+            rowIndex: runningRowIndex++,
+          });
+          rowY += rawRow.height + safeGap;
+        }
+        if (rawRows.length > 0) {
+          rowY -= safeGap;
+        }
+        if (mIdx < sortedMonthKeys.length - 1) {
+          rowY += safeMonthGap;
+        }
+      }
     }
 
-    const contentEndY = rawRows.length > 0 ? rowY - safeGap : sectionTop + safeHeaderHeight;
+    const contentEndY = Math.max(sectionTop + safeHeaderHeight, rowY);
     const sectionHeight = Math.max(safeHeaderHeight, Math.round((contentEndY - sectionTop) * 10) / 10);
 
     sections.push({
@@ -5119,6 +5225,7 @@ export function computeGalleryTimelineLayout<T extends { id: string; year?: stri
       top: sectionTop,
       height: sectionHeight,
       headerHeight: safeHeaderHeight,
+      months: monthHeaders,
       rows: timelineRows,
     });
 
@@ -5202,31 +5309,50 @@ export function computeProportionalYearMarkers<T>(
   totalHeight: number,
   trackHeightPx: number,
   activeYear?: string | null,
-  minSpacingPx = 18
+  minSpacingPx = 18,
+  anchorMode: 'section-top' | 'year-start' = 'section-top'
 ): ProportionalYearMarker[] {
   if (!Array.isArray(sections) || sections.length === 0) return [];
-  if (sections.length === 1) {
-    return [
-      {
-        year: sections[0].year,
-        count: sections[0].count,
-        sectionTop: sections[0].top,
-        ratio: 0,
-        isActive: sections[0].year === activeYear,
-      },
-    ];
-  }
 
   const safeTotal = Math.max(1, totalHeight);
   const safeTrack = Math.max(80, trackHeightPx);
   const minGap = Math.max(10, minSpacingPx);
 
+  const resolveAnchorTop = (sec: GalleryYearSection<T>): number => {
+    if (anchorMode === 'year-start' && Array.isArray(sec.months) && sec.months.length > 0) {
+      let earliest = sec.months[0];
+      for (let i = 1; i < sec.months.length; i++) {
+        const cur = sec.months[i];
+        if (cur.monthKey !== 'unknown' && (earliest.monthKey === 'unknown' || cur.monthKey < earliest.monthKey)) {
+          earliest = cur;
+        }
+      }
+      return earliest.top;
+    }
+    return sec.top;
+  };
+
+  if (sections.length === 1) {
+    const anchorTop = resolveAnchorTop(sections[0]);
+    const ratio = anchorMode === 'year-start' ? Math.max(0, Math.min(1, anchorTop / safeTotal)) : 0;
+    return [
+      {
+        year: sections[0].year,
+        count: sections[0].count,
+        sectionTop: anchorTop,
+        ratio,
+        isActive: sections[0].year === activeYear,
+      },
+    ];
+  }
+
   const candidates = sections.map((sec) => {
-    const ratio = Math.max(0, Math.min(1, sec.top / safeTotal));
+    const anchorTop = resolveAnchorTop(sec);
+    const ratio = Math.max(0, Math.min(1, anchorTop / safeTotal));
     return {
       year: sec.year,
       count: sec.count,
-      sectionTop: sec.top,
+      sectionTop: anchorTop,
       ratio,
       pixelY: ratio * safeTrack,
       isActive: sec.year === activeYear,
@@ -5244,12 +5370,17 @@ export function computeProportionalYearMarkers<T>(
     }
   }
 
-  // Always retain the oldest/bottom year marker if there's room from index 0
+  // Always retain the oldest/bottom year marker cleanly without overlapping prior markers
   if (keptIndices[keptIndices.length - 1] !== lastIdx) {
-    if (keptIndices.length > 1 && lastPixelY - candidates[keptIndices[keptIndices.length - 1]].pixelY < minGap) {
+    while (
+      keptIndices.length > 1 &&
+      lastPixelY - candidates[keptIndices[keptIndices.length - 1]].pixelY < minGap
+    ) {
       keptIndices.pop();
     }
-    keptIndices.push(lastIdx);
+    if (lastPixelY - candidates[keptIndices[keptIndices.length - 1]].pixelY >= minGap * 0.75) {
+      keptIndices.push(lastIdx);
+    }
   }
 
   return keptIndices.map((idx) => ({
@@ -5259,6 +5390,86 @@ export function computeProportionalYearMarkers<T>(
     ratio: candidates[idx].ratio,
     isActive: candidates[idx].isActive,
   }));
+}
+
+/**
+ * تحويل نسبة الموضع على الشريط العمودي إلى إحداثي عمودي مطابق تماماً لبدايات السنوات في التخطيط (1:1 Alignment).
+ */
+export function resolveTimelineContentYFromRatio(
+  ratio: number,
+  totalHeight: number
+): number {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  return Math.max(0, clamped * Math.max(0, totalHeight));
+}
+
+/**
+ * يحسب موضع مؤشر التمرير النشط على الشريط بنفس المقياس الموحد لعلامات السنوات (sec.top / totalHeight)
+ * بحيث يقف المؤشر على بداية كل سنة بالضبط عند الوصول إليها.
+ */
+export function resolveTimelineIndicatorRatio(
+  scrollTop: number,
+  totalHeight: number
+): number {
+  if (!Number.isFinite(totalHeight) || totalHeight <= 1) return 0;
+  const safeScroll = Math.max(0, Number.isFinite(scrollTop) ? scrollTop : 0);
+  return Math.max(0, Math.min(1, safeScroll / totalHeight));
+}
+
+/**
+ * يستخرج السنة والشهر المطابقين بدقة لإحداثي عمودي محدد في التخطيط (لمعاينة المؤشر الأفقي عند التمرير على الشريط).
+ */
+export function resolveTimelinePeriodAtContentY<T extends { year?: string; dateTaken?: string }>(
+  sections: GalleryYearSection<T>[],
+  contentY: number
+): { year: string; monthLabel: string; fullLabel: string } | null {
+  if (!Array.isArray(sections) || sections.length === 0) return null;
+  const y = Math.max(0, Number.isFinite(contentY) ? contentY : 0);
+
+  let matchedSec = sections[0];
+  for (let i = 0; i < sections.length; i++) {
+    if (sections[i].top <= y + 1) {
+      matchedSec = sections[i];
+    } else {
+      break;
+    }
+  }
+
+  if (Array.isArray(matchedSec.months) && matchedSec.months.length > 0) {
+    let matchedMonth = matchedSec.months[0];
+    for (let m = 0; m < matchedSec.months.length; m++) {
+      if (matchedSec.months[m].top <= y + 1) {
+        matchedMonth = matchedSec.months[m];
+      } else {
+        break;
+      }
+    }
+    const label = matchedMonth.monthLabel
+      ? `${matchedMonth.monthLabel} ${matchedSec.year}`
+      : matchedSec.year;
+    return {
+      year: matchedSec.year,
+      monthLabel: matchedMonth.monthLabel,
+      fullLabel: label,
+    };
+  }
+
+  let matchedRow = matchedSec.rows[0];
+  for (let r = 0; r < matchedSec.rows.length; r++) {
+    if (matchedSec.rows[r].top <= y + 1) {
+      matchedRow = matchedSec.rows[r];
+    } else {
+      break;
+    }
+  }
+  const sampleItem = matchedRow?.items?.[0]?.item;
+  const fullLabel = sampleItem ? formatArabicGalleryMonthYear(sampleItem) : matchedSec.year;
+  const monthLabel = sampleItem ? extractArabicMonthName(sampleItem) : '';
+  return {
+    year: matchedSec.year,
+    monthLabel,
+    fullLabel,
+  };
 }
 
 /**
@@ -6565,6 +6776,7 @@ export function resolvePlayerKeyboardAction(params: {
   hasNext?: boolean;
   hasPrev?: boolean;
   canDeleteMedia?: boolean;
+  galleryNavMode?: boolean;
 }): PlayerKeyboardAction {
   const keyLower = (params.key || '').toLowerCase();
   const code = params.code || '';
@@ -6578,6 +6790,16 @@ export function resolvePlayerKeyboardAction(params: {
     (params.key === 'Delete' || code === 'Delete')
   ) {
     return 'delete-media';
+  }
+
+  // In Album gallery mode, plain ArrowRight / ArrowLeft steps cleanly between adjacent photos & videos (RTL order)
+  if (params.galleryNavMode && !hasCtrl && !params.shiftKey && !params.altKey) {
+    if (params.key === 'ArrowRight') {
+      return params.hasPrev ? 'prev-episode' : 'none';
+    }
+    if (params.key === 'ArrowLeft') {
+      return params.hasNext ? 'next-episode' : 'none';
+    }
   }
 
   if (hasCtrl && params.key === 'ArrowRight') {
@@ -8078,6 +8300,24 @@ export function resolveLightboxImageStep<T extends { id: string; mediaType: 'ima
   return images[nextIdx] || null;
 }
 
+/**
+ * التنقل المتصل بين كافة عناصر الألبوم (صور وفيديوهات معاً) بترتيب المعرض الحالي دون عزل الفيديوهات عن الصور.
+ */
+export function resolveAlbumUnifiedStep<T extends { id: string }>(
+  pool: T[],
+  activeId: string,
+  direction: 'next' | 'prev'
+): T | null {
+  if (!Array.isArray(pool) || pool.length === 0) return null;
+  const idx = pool.findIndex((item) => item.id === activeId);
+  if (idx === -1) return pool[0] || null;
+  const nextIdx =
+    direction === 'next'
+      ? (idx + 1) % pool.length
+      : (idx - 1 + pool.length) % pool.length;
+  return pool[nextIdx] || null;
+}
+
 export function planVideoEditMode(params: {
   startTime: number;
   endTime: number;
@@ -8575,6 +8815,8 @@ export const VIRTUAL_ALBUM_FILTER_PREFIX = 'VIRTUAL:';
 export const DEFAULT_ALBUM_CONFIG: AlbumConfig = {
   hiddenFromAllFolders: [],
   hiddenAlbumFolders: [],
+  hiddenCustomAlbumIds: [],
+  defaultGridDensity: 'large',
   customAlbums: [],
 };
 
@@ -8583,6 +8825,8 @@ export function normalizeAlbumConfig(raw: unknown): AlbumConfig {
     return {
       hiddenFromAllFolders: [],
       hiddenAlbumFolders: [],
+      hiddenCustomAlbumIds: [],
+      defaultGridDensity: 'large',
       customAlbums: [],
     };
   }
@@ -8621,9 +8865,16 @@ export function normalizeAlbumConfig(raw: unknown): AlbumConfig {
       });
     }
   }
+  const rawDensity = r.defaultGridDensity;
+  const defaultGridDensity: AlbumGridDensity =
+    rawDensity === 'medium' || rawDensity === 'compact' || rawDensity === 'large'
+      ? rawDensity
+      : 'large';
   return {
     hiddenFromAllFolders: normalizeFolderList(r.hiddenFromAllFolders),
     hiddenAlbumFolders: normalizeFolderList(r.hiddenAlbumFolders),
+    hiddenCustomAlbumIds: normalizeFolderList(r.hiddenCustomAlbumIds),
+    defaultGridDensity,
     customAlbums,
   };
 }
@@ -8683,6 +8934,7 @@ export function deleteCustomVirtualAlbum(
   const nextConfig: AlbumConfig = {
     ...safeCfg,
     customAlbums: safeCfg.customAlbums.filter((a) => a.id !== albumId),
+    hiddenCustomAlbumIds: (safeCfg.hiddenCustomAlbumIds || []).filter((id) => id !== albumId),
   };
   if (!target) return { config: nextConfig, items };
   const nextItems = items.map((item) => {
@@ -8772,6 +9024,50 @@ export function getVisibleDiskFoldersForAlbumBar(
 ): string[] {
   const hidden = new Set(config?.hiddenAlbumFolders || []);
   return allFolders.filter((f) => !hidden.has(f));
+}
+
+export function toggleCustomVirtualAlbumHidden(
+  config: AlbumConfig,
+  albumId: string
+): AlbumConfig {
+  const safeCfg = normalizeAlbumConfig(config);
+  const clean = albumId.trim();
+  if (!clean) return safeCfg;
+  const current = safeCfg.hiddenCustomAlbumIds || [];
+  const exists = current.includes(clean);
+  return {
+    ...safeCfg,
+    hiddenCustomAlbumIds: exists
+      ? current.filter((id) => id !== clean)
+      : [...current, clean],
+  };
+}
+
+export function getVisibleCustomVirtualAlbumsForBar(
+  config?: AlbumConfig
+): CustomVirtualAlbum[] {
+  const albums = config?.customAlbums || [];
+  const hidden = new Set(config?.hiddenCustomAlbumIds || []);
+  return albums.filter((a) => !hidden.has(a.id));
+}
+
+/**
+ * يحدد تبويب مركز الإعدادات المناسب تلقائياً عند الضغط على Ctrl+S بحسب النافذة المفتوحة حالياً.
+ */
+export function resolveSettingsTabForContext(
+  activeNavTab: string,
+  maximizedWindowId?: string | null
+): SettingsTabId {
+  const raw = String(maximizedWindowId || activeNavTab || 'home').toLowerCase();
+  if (raw === 'home' || raw === 'win-clock') return 'home';
+  if (raw === 'album' || raw === 'win-album') return 'album';
+  if (raw === 'notes' || raw === 'win-notes') return 'notes';
+  if (raw === 'library' || raw === 'win-library') return 'library';
+  if (raw === 'series' || raw === 'win-series') return 'series';
+  if (raw === 'music' || raw === 'win-music') return 'music';
+  if (raw === 'tasks' || raw === 'planner' || raw === 'win-tasks') return 'planner';
+  if (raw === 'manga' || raw === 'win-manga') return 'manga';
+  return 'home';
 }
 
 export function countMediaInCustomVirtualAlbum(

@@ -238,16 +238,14 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
   return (
     <div
       ref={containerRef}
-      className={`flex flex-col h-full text-zinc-100 select-none relative ${
-        isMaximized ? 'bg-[#090a0d]' : ''
-      }`}
+      className="flex flex-col h-full text-zinc-100 select-none relative bg-transparent"
     >
       {/* Pure Minimal Top Bar (ZERO extra buttons beside WindowExitButton when maximized) */}
       <header
         data-testid="series-top-bar"
         className={`flex items-center justify-between gap-2 shrink-0 z-30 ${
           isMaximized
-            ? 'h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl'
+            ? 'h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl'
             : 'px-3 py-2 border-b border-white/[0.08] bg-white/[0.02]'
         }`}
       >
@@ -259,12 +257,6 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
           >
             المسلسلات
           </h1>
-          <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">
-            {filteredEpisodes.length === episodes.length
-              ? `${episodes.length}`
-              : `${filteredEpisodes.length} / ${episodes.length}`}
-            {isMaximized && episodes.length > 0 ? ` · ${watchedCount} مكتملة` : ''}
-          </span>
         </div>
 
         {onToggleMaximize &&
@@ -285,7 +277,7 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
       {/* Workspace Toolbar: Show Filters, Search, Sort & Add/Sync Menu */}
       <div
         data-testid="series-workspace-toolbar"
-        className="shrink-0 px-4 py-2.5 border-b border-white/[0.07] bg-[#0b0c10] flex flex-wrap items-center justify-between gap-2.5 z-20"
+        className="shrink-0 px-4 py-2.5 border-b border-white/[0.08] bg-black/15 flex flex-wrap items-center justify-between gap-2.5 z-20"
       >
         {/* Show Filter Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto max-w-full no-scrollbar">
@@ -328,7 +320,7 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
                   onChange={(e) => setEpisodeSearch(e.target.value)}
                   placeholder="بحث حلقة أو مسلسل..."
                   aria-label="بحث في الحلقات"
-                  className="w-full h-8 bg-[#111216] border border-white/[0.08] rounded-lg pr-8 pl-2.5 text-[11.5px] text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/25 transition-colors"
+                  className="w-full h-8 bg-black/25 border border-white/[0.1] rounded-lg pr-8 pl-2.5 text-[11.5px] text-white placeholder:text-zinc-400 focus:outline-none focus:border-white/30 transition-colors"
                 />
               </div>
               <button
@@ -359,7 +351,7 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
               <span>إضافة</span>
             </button>
             {addMenuOpen && (
-              <div className="absolute left-0 top-full mt-1.5 w-52 rounded-xl bg-[#111216] border border-white/[0.12] shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
+              <div className="absolute left-0 top-full mt-1.5 w-52 rounded-xl bg-zinc-900/85 backdrop-blur-2xl border border-white/15 shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -521,7 +513,7 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
         className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 flex flex-col"
       >
         {filteredEpisodes.length === 0 ? (
-          <div className="max-w-lg mx-auto w-full my-auto border border-white/[0.07] bg-[#111216] rounded-2xl px-8 py-12 flex flex-col items-center justify-center text-center gap-4">
+          <div className="max-w-lg mx-auto w-full my-auto border border-white/[0.1] bg-white/[0.04] backdrop-blur-xl rounded-2xl px-8 py-12 flex flex-col items-center justify-center text-center gap-4">
             <div className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.09] flex items-center justify-center text-zinc-300">
               <Film className="w-5 h-5" />
             </div>
@@ -568,7 +560,7 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
           <div className="max-w-5xl w-full mx-auto space-y-3">
             {/* Monochrome Continue Watching Hero Banner */}
             {continueWatchingEpisode && !activeEpisode && (
-              <div className="p-4 rounded-2xl bg-[#111216] border border-white/[0.09] flex flex-wrap items-center justify-between gap-4">
+              <div className="p-4 rounded-2xl bg-white/[0.05] border border-white/[0.12] flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 text-[11px] text-zinc-400 font-medium">
                     <span>متابعة المشاهدة</span>
@@ -627,7 +619,7 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
                 return (
                   <div
                     key={ep.id}
-                    className="group flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#111216] hover:bg-[#16181e] border border-white/[0.06] hover:border-white/[0.14] transition-colors"
+                    className="group flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/[0.16] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <button
@@ -699,7 +691,7 @@ export const SeriesWindow: React.FC<SeriesWindowProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => setVisibleLimit((prev) => Math.min(filteredEpisodes.length, prev + 40))}
-                className="w-full py-2.5 rounded-xl bg-[#111216] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 عرض المزيد ({filteredEpisodes.length - visibleLimit} حلقة متبقية)
               </button>

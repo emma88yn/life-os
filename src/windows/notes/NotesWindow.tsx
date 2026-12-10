@@ -2192,7 +2192,7 @@ export const NotesWindow: React.FC<NotesWindowProps> = React.memo(({
     <div
       ref={rootContainerRef}
       onKeyDownCapture={handleEditorKeyDownCapture}
-      className={`flex flex-col h-full text-zinc-100 select-text ${isMaximized ? 'bg-[#090a0d]' : ''}`}
+      className="flex flex-col h-full text-zinc-100 select-text bg-transparent"
       dir="rtl"
     >
       {isMaximized ? (
@@ -2200,13 +2200,10 @@ export const NotesWindow: React.FC<NotesWindowProps> = React.memo(({
           {/* Pure Minimal Top Bar — ZERO other buttons beside WindowExitButton */}
           <header
             data-testid="notes-top-bar"
-            className="h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl flex items-center justify-between shrink-0 z-30"
+            className="h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl flex items-center justify-between shrink-0 z-30"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <h1 className="text-[14px] font-bold tracking-tight text-white truncate">الملاحظات</h1>
-              <span className="text-[11px] font-mono tabular-nums text-zinc-500">
-                {notes.length} صفحة
-              </span>
             </div>
             {onToggleMaximize && <WindowExitButton onExit={onToggleMaximize} />}
           </header>
@@ -2214,7 +2211,7 @@ export const NotesWindow: React.FC<NotesWindowProps> = React.memo(({
           {/* Dedicated Workspace Toolbar below the Top Bar */}
           <div
             data-testid="notes-workspace-toolbar"
-            className="flex items-center justify-between gap-3 px-3 sm:px-4 h-11 border-b border-white/[0.07] bg-[#0b0c10] shrink-0 z-20"
+            className="flex items-center justify-between gap-3 px-3 sm:px-4 h-11 border-b border-white/[0.08] bg-black/15 shrink-0 z-20"
           >
             {notesToolbarControls}
           </div>

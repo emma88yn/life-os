@@ -191,8 +191,8 @@ export const NotesSidebar: React.FC<NotesSidebarProps> = ({
         isDocked
           ? `${
               isMaximized ? 'w-[256px] xl:w-[272px]' : 'w-52'
-            } shrink-0 flex flex-col border-l border-white/[0.08] bg-black/[0.18] select-none`
-          : 'absolute inset-y-2 right-2 z-30 w-64 rounded-xl bg-zinc-950/95 backdrop-blur-2xl border border-white/[0.14] shrink-0 flex flex-col shadow-2xl select-none'
+            } shrink-0 flex flex-col border-l border-white/[0.09] bg-black/[0.16] select-none`
+          : 'absolute inset-y-2 right-2 z-30 w-64 rounded-xl bg-zinc-900/75 backdrop-blur-2xl border border-white/[0.15] shrink-0 flex flex-col shadow-2xl select-none'
       }
     >
       {/* Top Search & Quick New Page */}

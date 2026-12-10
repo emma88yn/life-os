@@ -333,16 +333,14 @@ export const PlannerStudioWindow: React.FC<PlannerStudioWindowProps> = React.mem
     return (
       <div
         data-testid="planner-studio-window"
-        className={`flex flex-col h-full text-zinc-100 select-none overflow-hidden ${
-          isMaximized ? 'bg-[#090a0d]' : ''
-        }`}
+        className="flex flex-col h-full text-zinc-100 select-none overflow-hidden bg-transparent"
       >
         {/* Pure Minimal Top Bar (ZERO extra buttons beside WindowExitButton when maximized) */}
         <header
           data-testid="planner-top-bar"
           className={`flex items-center justify-between gap-2 shrink-0 z-30 ${
             isMaximized
-              ? 'h-12 px-5 border-b border-white/[0.07] bg-[#0c0d11]/95 backdrop-blur-2xl'
+              ? 'h-12 px-5 border-b border-white/[0.1] bg-white/[0.03] backdrop-blur-xl'
               : 'px-3.5 py-2.5 border-b border-white/[0.08] bg-white/[0.02]'
           }`}
         >
@@ -354,9 +352,6 @@ export const PlannerStudioWindow: React.FC<PlannerStudioWindowProps> = React.mem
             >
               التخطيط
             </h1>
-            <span className="text-[11px] text-zinc-400 font-mono tabular-nums truncate">
-              {todayDayName} · {activeTasks.length} متبقية
-            </span>
           </div>
 
           {onToggleMaximize &&
@@ -376,7 +371,7 @@ export const PlannerStudioWindow: React.FC<PlannerStudioWindowProps> = React.mem
 
         {/* Split Workspace: Clean Navigation Rail + Main Content */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-          <aside className="shrink-0 md:w-52 bg-[#0b0c10] border-b md:border-b-0 md:border-l border-white/[0.07] p-2.5 md:p-3 flex md:flex-col justify-between gap-2 overflow-x-auto no-scrollbar">
+          <aside className="shrink-0 md:w-52 bg-black/15 border-b md:border-b-0 md:border-l border-white/[0.08] p-2.5 md:p-3 flex md:flex-col justify-between gap-2 overflow-x-auto no-scrollbar">
             <nav
               aria-label="أقسام التخطيط"
               className="flex md:flex-col items-center md:items-stretch gap-1"
@@ -417,17 +412,17 @@ export const PlannerStudioWindow: React.FC<PlannerStudioWindowProps> = React.mem
           </aside>
 
           {/* Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 bg-[#090a0d]">
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 bg-transparent">
             {/* ===================== 1. TODAY ===================== */}
             {activeTab === 'today' && (
               <div className="max-w-5xl mx-auto flex flex-col gap-5 h-full">
                 {/* Quiet Top Summary Strip */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.07]">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300 tabular-nums">
                     <span className="font-bold text-white">{todayDayName}</span>
-                    <span className="text-zinc-600">·</span>
+                    <span className="text-zinc-500">·</span>
                     <span>{activeTasks.length} مهام متبقية</span>
-                    <span className="text-zinc-600">·</span>
+                    <span className="text-zinc-500">·</span>
                     <span className="text-zinc-200">{completedTasks.length} مكتملة</span>
                   </div>
                 </div>
@@ -437,7 +432,7 @@ export const PlannerStudioWindow: React.FC<PlannerStudioWindowProps> = React.mem
                   <section className="lg:col-span-7 flex flex-col gap-4 min-h-0">
                     <form
                       onSubmit={handleAddTask}
-                      className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-[#111216] border border-white/[0.08] rounded-xl p-2"
+                      className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-black/25 border border-white/[0.1] rounded-xl p-2"
                     >
                     <input
                       type="text"

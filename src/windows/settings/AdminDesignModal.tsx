@@ -1,13 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Settings,
   Palette,
   LayoutGrid,
   Plus,
   ArrowUp,
   ArrowDown,
-  Eye,
-  EyeOff,
   Trash2,
   X,
   Download,
@@ -24,7 +21,6 @@ import {
   Film,
   Music,
   Pencil,
-  FolderSync,
   GripVertical,
   Monitor,
   Power,
@@ -36,13 +32,19 @@ import {
   ChevronUp,
   Check,
   Images,
+  Home,
+  FileText,
+  CheckSquare,
+  Feather,
 } from 'lucide-react';
 import type {
+  AlbumGridDensity,
   CustomWindowType,
   DesignConfig,
   DesktopShellConfig,
   DesktopShellStatus,
   NexusDatabase,
+  SettingsTabId,
   WatchedCategory,
   WatchedFoldersConfig,
   WindowConfigItem,
@@ -68,6 +70,7 @@ import {
   THEME_PRESETS,
   toggleAlbumFolderHiddenFromAll,
   toggleAlbumFolderHiddenFromBar,
+  toggleCustomVirtualAlbumHidden,
   updateWindowMosaicLayout,
 } from '../../utils/nexusLogic.ts';
 import {
@@ -94,7 +97,7 @@ import {
   type WindowsSystemFontStatus,
 } from '../../utils/nativeBridge.ts';
 
-export type SettingsTabId = 'windows' | 'album' | 'design' | 'folders' | 'system';
+export type { SettingsTabId };
 
 interface AdminDesignModalProps {
   isOpen: boolean;
@@ -209,7 +212,7 @@ const SwitchToggle: React.FC<{
 
 export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
   isOpen,
-  initialTab = 'windows',
+  initialTab = 'home',
   db,
   onUpdateDb,
   onClose,
@@ -657,75 +660,422 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
     }
   };
 
-  const navItems: {
+  const windowNavItems: {
     id: SettingsTabId;
     label: string;
     Icon: React.FC<{ className?: string }>;
-    badge?: string;
   }[] = [
-    {
-      id: 'windows',
-      label: 'ترتيب النوافذ',
-      Icon: LayoutGrid,
-      badge: String(windows.filter((w) => w.visible).length),
-    },
-    {
-      id: 'album',
-      label: 'إعدادات الألبوم',
-      Icon: Images,
-      badge:
-        albumConfig.customAlbums.length > 0 ? String(albumConfig.customAlbums.length) : undefined,
-    },
-    {
-      id: 'design',
-      label: 'المظهر والخطوط',
-      Icon: Palette,
-    },
-    {
-      id: 'folders',
-      label: 'المجلدات والتخزين',
-      Icon: FolderSync,
-    },
-    {
-      id: 'system',
-      label: 'النظام وويندوز',
-      Icon: Monitor,
-    },
+    { id: 'home', label: 'الصفحة الرئيسية', Icon: Home },
+    { id: 'album', label: 'الألبوم', Icon: Images },
+    { id: 'notes', label: 'الملاحظات', Icon: FileText },
+    { id: 'library', label: 'المكتبة', Icon: BookOpen },
+    { id: 'series', label: 'المسلسلات', Icon: Film },
+    { id: 'music', label: 'الموسيقى', Icon: Music },
+    { id: 'planner', label: 'التخطيط والمهام', Icon: CheckSquare },
+    { id: 'manga', label: 'القصص والمانجا', Icon: Feather },
   ];
+
+  const generalNavItems: {
+    id: SettingsTabId;
+    label: string;
+    Icon: React.FC<{ className?: string }>;
+  }[] = [
+    { id: 'design', label: 'المظهر والخطوط', Icon: Palette },
+    { id: 'system', label: 'النظام والتخزين', Icon: Monitor },
+  ];
+
+  const allNavItems = [...windowNavItems, ...generalNavItems];
+
+  const renderWatchedFolderCard = (
+    cat: WatchedCategory,
+    cfgKey: 'media_folders' | 'books_folders' | 'tv_folders' | 'music_folders',
+    title: string,
+    placeholder: string,
+    Icon: React.FC<{ className?: string }>,
+    count: number
+  ) => {
+    const foldersList = watchedFolders[cfgKey] || [];
+    return (
+      <div
+        data-testid={`settings-watched-${cat}`}
+        className="rounded-2xl bg-white/[0.04] border border-white/[0.1] overflow-hidden text-xs"
+      >
+        <div className="px-5 py-3.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Icon className="w-4 h-4 text-zinc-300" />
+            <div>
+              <h3 className="text-[13px] font-bold text-white">{title}</h3>
+              <p className="text-[11px] text-zinc-400 tabular-nums">
+                {foldersList.length} مجلد مرتبط · {count} عنصر
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isUpdatingFolders}
+            onClick={() => handleRescanCategoryNow(cat)}
+            className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 text-zinc-950 text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isUpdatingFolders ? 'animate-spin' : ''}`} />
+            <span>مزامنة الآن</span>
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3">
+          {foldersStatusMsg && (
+            <div
+              className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+                foldersStatusMsg.isError
+                  ? 'bg-rose-950/45 border-rose-500/35 text-rose-200'
+                  : 'bg-white/[0.06] border-white/[0.14] text-zinc-100'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{foldersStatusMsg.text}</span>
+            </div>
+          )}
+
+          {foldersList.length > 0 && (
+            <div className="space-y-1.5">
+              {foldersList.map((folderPath) => {
+                const isEditingThis =
+                  editingFolderTarget?.category === cat &&
+                  editingFolderTarget?.oldPath === folderPath;
+                return (
+                  <div
+                    key={folderPath}
+                    className="px-3 py-2 rounded-xl bg-black/25 border border-white/[0.08] space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <code
+                        dir="ltr"
+                        className="text-zinc-200 font-mono text-[11px] break-all flex-1"
+                      >
+                        {folderPath}
+                      </code>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isUpdatingFolders}
+                          onClick={() =>
+                            setEditingFolderTarget(
+                              isEditingThis
+                                ? null
+                                : {
+                                    category: cat,
+                                    oldPath: folderPath,
+                                    nextPath: folderPath,
+                                  }
+                            )
+                          }
+                          className="h-7 px-2.5 rounded-md bg-white/[0.07] hover:bg-white/[0.15] text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>تغيير</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isUpdatingFolders}
+                          onClick={() =>
+                            handleWatchedFolderAction({
+                              category: cat,
+                              action: 'remove',
+                              oldFolderPath: folderPath,
+                            })
+                          }
+                          className="h-7 px-2.5 rounded-md bg-white/[0.06] hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>إزالة</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isEditingThis && editingFolderTarget && (
+                      <div className="flex flex-col sm:flex-row gap-1.5 pt-2 border-t border-white/[0.08]">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={editingFolderTarget.nextPath}
+                          onChange={(e) =>
+                            setEditingFolderTarget({
+                              ...editingFolderTarget,
+                              nextPath: e.target.value,
+                            })
+                          }
+                          aria-label={`تعديل مسار ${folderPath}`}
+                          className="flex-1 h-8 bg-black/35 border border-white/20 rounded-md px-2.5 text-xs text-white font-mono focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={isUpdatingFolders}
+                          onClick={() =>
+                            handleWatchedFolderAction({
+                              category: cat,
+                              action: 'replace',
+                              oldFolderPath: folderPath,
+                              folderPath: editingFolderTarget.nextPath,
+                            })
+                          }
+                          className="h-8 px-3 rounded-md bg-white text-zinc-950 text-[11px] font-bold cursor-pointer"
+                        >
+                          حفظ
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isUpdatingFolders}
+                          onClick={() =>
+                            handleWatchedFolderAction({
+                              category: cat,
+                              action: 'browse_replace',
+                              oldFolderPath: folderPath,
+                            })
+                          }
+                          className="h-8 px-2.5 rounded-md bg-white/[0.1] text-zinc-100 text-[11px] font-semibold cursor-pointer"
+                        >
+                          استعراض...
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingFolderTarget(null)}
+                          className="h-8 px-2.5 rounded-md bg-white/[0.05] text-zinc-400 text-[11px] cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-1.5">
+            <input
+              type="text"
+              dir="ltr"
+              value={newFolderInputs[cat]}
+              onChange={(e) =>
+                setNewFolderInputs((prev) => ({
+                  ...prev,
+                  [cat]: e.target.value,
+                }))
+              }
+              placeholder={placeholder}
+              aria-label={`إضافة مسار ${title}`}
+              className="flex-1 h-8 bg-white/[0.05] border border-white/[0.1] focus:border-white/30 rounded-lg px-3 text-zinc-100 font-mono text-xs focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={isUpdatingFolders || !newFolderInputs[cat].trim()}
+              onClick={() =>
+                handleWatchedFolderAction({
+                  category: cat,
+                  action: 'add',
+                  folderPath: newFolderInputs[cat],
+                })
+              }
+              className="h-8 px-3 rounded-lg bg-white/[0.1] hover:bg-white/[0.18] disabled:opacity-35 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>إضافة</span>
+            </button>
+            <button
+              type="button"
+              disabled={isUpdatingFolders}
+              onClick={() =>
+                handleWatchedFolderAction({
+                  category: cat,
+                  action: 'browse_add',
+                })
+              }
+              className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 font-bold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>استعراض</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSnapshotDirCard = () => {
+    const activeSnapshotDir = resolveSnapshotSaveDir(
+      db.videoSnapshotDir,
+      defaultSnapshotDir || 'المستندات (Documents)'
+    );
+    const hasCustomSnapshotDir = Boolean((db.videoSnapshotDir || '').trim());
+    return (
+      <div
+        data-testid="settings-snapshot-dir-card"
+        className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-3.5 text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Camera className="w-4 h-4 text-zinc-300" />
+            <div>
+              <h4 className="font-bold text-white text-[13px]">مسار حفظ لقطات شاشة الفيديو</h4>
+              <p className="text-[11px] text-zinc-400">
+                تُحفظ لقطات مشغّل الفيديو في المستندات افتراضياً أو في أي مجلد تختاره هنا.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="px-3 py-2 rounded-lg bg-black/25 border border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+          <span className="text-zinc-400">المجلد الفعلي:</span>
+          <code
+            dir="ltr"
+            data-testid="snapshot-dir-active-path"
+            className="text-zinc-100 font-mono text-xs break-all"
+          >
+            {activeSnapshotDir}
+          </code>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            dir="ltr"
+            data-testid="snapshot-dir-input"
+            value={snapshotDirInput}
+            onChange={(e) => setSnapshotDirInput(e.target.value)}
+            placeholder={defaultSnapshotDir || 'C:\\Users\\User\\Documents'}
+            aria-label="مسار حفظ لقطات شاشة الفيديو"
+            className="flex-1 h-9 bg-white/[0.05] border border-white/[0.1] focus:border-white/30 rounded-lg px-3 text-zinc-100 font-mono text-xs focus:outline-none"
+          />
+          <button
+            type="button"
+            data-testid="snapshot-dir-save-btn"
+            onClick={() => {
+              const cleaned = snapshotDirInput.trim();
+              onUpdateDb((prev) => ({
+                ...prev,
+                videoSnapshotDir: cleaned || undefined,
+              }));
+              const msg = cleaned
+                ? `تم تحديث مسار لقطات الشاشة إلى: ${cleaned}`
+                : 'تمت استعادة مجلد المستندات';
+              setSnapshotStatusMsg(msg);
+              onShowToast?.(msg);
+            }}
+            className="h-9 px-3.5 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>حفظ</span>
+          </button>
+          <button
+            type="button"
+            disabled={isPickingSnapshotDir}
+            onClick={async () => {
+              setIsPickingSnapshotDir(true);
+              try {
+                const picked = await pickAnyComputerFolder('اختر مجلد حفظ لقطات شاشة الفيديو');
+                if (picked) {
+                  setSnapshotDirInput(picked);
+                  onUpdateDb((prev) => ({
+                    ...prev,
+                    videoSnapshotDir: picked,
+                  }));
+                  const msg = `تم تعيين مجلد لقطات الشاشة: ${picked}`;
+                  setSnapshotStatusMsg(msg);
+                  onShowToast?.(msg);
+                }
+              } finally {
+                setIsPickingSnapshotDir(false);
+              }
+            }}
+            className="h-9 px-3.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-zinc-100 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>استعراض</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (activeSnapshotDir && activeSnapshotDir !== 'المستندات (Documents)') {
+                void revealFileInExplorer(activeSnapshotDir, true);
+              }
+            }}
+            className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>فتح المجلد</span>
+          </button>
+          {hasCustomSnapshotDir && (
+            <button
+              type="button"
+              data-testid="snapshot-dir-reset-btn"
+              onClick={() => {
+                setSnapshotDirInput('');
+                onUpdateDb((prev) => ({
+                  ...prev,
+                  videoSnapshotDir: undefined,
+                }));
+                const msg = 'تمت استعادة مجلد المستندات الافتراضي';
+                setSnapshotStatusMsg(msg);
+                onShowToast?.(msg);
+              }}
+              className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>استعادة المستندات</span>
+            </button>
+          )}
+          {snapshotStatusMsg && (
+            <span className="text-[11px] text-zinc-300 font-semibold">{snapshotStatusMsg}</span>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 select-none"
+      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 select-none"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="إعدادات NEXUS"
         data-testid="nexus-settings-modal"
-        className="w-full max-w-5xl h-[88vh] max-h-[820px] bg-[#0b0c10] border border-white/[0.09] rounded-2xl shadow-2xl flex flex-col md:flex-row overflow-hidden text-zinc-100"
+        className="w-full max-w-5xl h-[88vh] max-h-[840px] bg-zinc-900/65 backdrop-blur-2xl border border-white/[0.16] rounded-2xl shadow-[0_28px_80px_-16px_rgba(0,0,0,0.75)] flex flex-col md:flex-row overflow-hidden text-zinc-100"
       >
-        {/* Sidebar Navigation (RTL Right) */}
-        <aside className="w-full md:w-56 shrink-0 bg-[#090a0d] border-b md:border-b-0 md:border-l border-white/[0.07] flex flex-col">
-          <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.07]">
+        {/* Sidebar Navigation (RTL Right) — Per-Window Tabs + General/System */}
+        <aside className="w-full md:w-56 shrink-0 bg-black/20 border-b md:border-b-0 md:border-l border-white/[0.1] flex flex-col">
+          <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.09]">
             <div className="flex items-center gap-2.5">
               <NexusLogo size={24} className="rounded-[6px]" />
               <span className="text-[13.5px] font-bold text-white">الإعدادات</span>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="إغلاق الإعدادات"
-              className="md:hidden p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.12] text-[10px] font-mono text-zinc-300">
+                Ctrl+S
+              </kbd>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="إغلاق الإعدادات"
+                className="md:hidden p-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          <nav className="flex md:flex-col gap-1 p-2.5 overflow-x-auto md:overflow-x-visible flex-1">
-            {navItems.map(({ id, label, Icon, badge }) => {
+          <nav className="flex md:flex-col gap-1 p-2.5 overflow-x-auto md:overflow-y-auto md:overflow-x-visible flex-1 nexus-hide-scrollbar">
+            <div className="hidden md:block px-2.5 pt-1 pb-1 text-[10px] font-bold text-zinc-400 tracking-wide">
+              إعدادات النوافذ
+            </div>
+            {windowNavItems.map(({ id, label, Icon }) => {
               const isActive = activeTab === id;
               return (
                 <button
@@ -733,57 +1083,69 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                   type="button"
                   data-testid={`settings-tab-${id}`}
                   onClick={() => setActiveTab(id)}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer shrink-0 ${
                     isActive
-                      ? 'bg-white text-zinc-950 font-bold'
-                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05]'
+                      ? 'bg-white text-zinc-950 font-bold shadow-sm'
+                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{label}</span>
-                  </span>
-                  {badge && (
-                    <span
-                      className={`text-[10.5px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
-                        isActive ? 'bg-black/10 text-zinc-900' : 'bg-white/[0.06] text-zinc-400'
-                      }`}
-                    >
-                      {badge}
-                    </span>
-                  )}
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+
+            <div className="hidden md:block px-2.5 pt-3 pb-1 mt-1 border-t border-white/[0.08] text-[10px] font-bold text-zinc-400 tracking-wide">
+              المظهر والنظام
+            </div>
+            {generalNavItems.map(({ id, label, Icon }) => {
+              const isActive = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`settings-tab-${id}`}
+                  onClick={() => setActiveTab(id)}
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'bg-white text-zinc-950 font-bold shadow-sm'
+                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{label}</span>
                 </button>
               );
             })}
           </nav>
 
           {/* Subtle Vault Sync Footer */}
-          <div className="hidden md:flex flex-col gap-1.5 p-3 border-t border-white/[0.07]">
+          <div className="hidden md:flex flex-col gap-1.5 p-3 border-t border-white/[0.09]">
             <button
               type="button"
               onClick={() => {
-                setActiveTab('folders');
+                setActiveTab('system');
                 onSyncVault?.();
               }}
               aria-label={`قاعدة البيانات النشطة: ${db.vaultLabel || 'Life_OS'}`}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] text-[11px] text-zinc-300 transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-[11px] text-zinc-200 transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <HardDrive className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 <span className="font-mono truncate">{db.vaultLabel || 'Life_OS'}</span>
               </span>
-              <RefreshCw className="w-3 h-3 text-zinc-500 shrink-0" />
+              <RefreshCw className="w-3 h-3 text-zinc-400 shrink-0" />
             </button>
           </div>
         </aside>
 
         {/* Main Settings Canvas */}
-        <div className="flex-1 min-w-0 flex flex-col bg-[#0c0d11] overflow-hidden">
+        <div className="flex-1 min-w-0 flex flex-col bg-transparent overflow-hidden">
           {/* Clean Canvas Header */}
-          <div className="h-14 px-6 border-b border-white/[0.07] flex items-center justify-between shrink-0">
+          <div className="h-14 px-6 border-b border-white/[0.09] bg-white/[0.02] flex items-center justify-between shrink-0">
             <div>
-              <h2 className="text-[14px] font-bold text-white">
-                {navItems.find((n) => n.id === activeTab)?.label}
+              <h2 className="text-[14.5px] font-bold text-white">
+                {allNavItems.find((n) => n.id === activeTab)?.label}
               </h2>
             </div>
 
@@ -791,7 +1153,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="إغلاق الإعدادات"
-              className="hidden md:inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white text-[11.5px] font-semibold transition-colors cursor-pointer"
+              className="hidden md:inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.12] text-zinc-200 hover:text-white text-[11.5px] font-semibold transition-colors cursor-pointer"
             >
               <span>إغلاق</span>
               <X className="w-3.5 h-3.5" />
@@ -800,8 +1162,8 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
 
           {/* Scrollable Body */}
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
-            {/* ==================== TAB 1: SCREEN WINDOWS LAYOUT ==================== */}
-            {activeTab === 'windows' && (() => {
+            {/* ==================== TAB 1: HOME PAGE LAYOUT ==================== */}
+            {activeTab === 'home' && (() => {
               const orderedWindows = windows.slice().sort((a, b) => a.order - b.order);
               const selectedWin =
                 orderedWindows.find((w) => w.id === selectedLayoutWinId) ||
@@ -856,17 +1218,17 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                   </div>
 
                   {/* Clean Interactive Screen Preview */}
-                  <div className="rounded-2xl bg-[#090a0d] border border-white/[0.07] p-4 space-y-3">
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.1] p-4 space-y-3">
                     <div className="flex items-center justify-between text-[11.5px]">
-                      <span className="font-semibold text-zinc-300">معاينة الشاشة الرئيسية</span>
-                      <span className="text-zinc-500 tabular-nums">
+                      <span className="font-semibold text-zinc-200">معاينة الشاشة الرئيسية</span>
+                      <span className="text-zinc-400 tabular-nums">
                         {visibleOrdered.length} ظاهرة من {orderedWindows.length}
                       </span>
                     </div>
 
                     <div
                       data-testid="settings-layout-preview-grid"
-                      className="grid grid-cols-12 auto-rows-[56px] grid-flow-dense gap-2 p-2.5 rounded-xl bg-black/50 border border-white/[0.06] min-h-[196px]"
+                      className="grid grid-cols-12 auto-rows-[56px] grid-flow-dense gap-2 p-2.5 rounded-xl bg-black/25 border border-white/[0.08] min-h-[196px]"
                     >
                       {visibleOrdered.map((win) => {
                         const cols = win.mosaicCols ?? 4;
@@ -1122,7 +1484,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                                       })
                                     )
                                   }
-                                  className="h-8 bg-[#0c0d11] border border-white/[0.1] rounded-md px-2 text-[11px] text-white"
+                                  className="h-8 bg-zinc-900/80 border border-white/[0.14] rounded-md px-2 text-[11px] text-white"
                                 >
                                   <option value="auto">عمود تلقائي</option>
                                   {Array.from({ length: maxStartCol }, (_, i) => i + 1).map((c) => (
@@ -1142,7 +1504,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                                       })
                                     )
                                   }
-                                  className="h-8 bg-[#0c0d11] border border-white/[0.1] rounded-md px-2 text-[11px] text-white"
+                                  className="h-8 bg-zinc-900/80 border border-white/[0.14] rounded-md px-2 text-[11px] text-white"
                                 >
                                   <option value="auto">صف تلقائي</option>
                                   {[1, 2, 3, 4].map((r) => (
@@ -1162,7 +1524,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                   {/* Clean All Windows Visibility & Order List */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold text-zinc-300">
+                      <h3 className="text-xs font-bold text-zinc-200">
                         إظهار وترتيب النوافذ ({orderedWindows.length})
                       </h3>
                       <button
@@ -1181,11 +1543,11 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                           handleCreateWindow(e);
                           setShowAddWindowForm(false);
                         }}
-                        className="p-4 rounded-2xl bg-[#090a0d] border border-white/[0.09] grid grid-cols-1 md:grid-cols-12 gap-4 text-xs"
+                        className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.1] grid grid-cols-1 md:grid-cols-12 gap-4 text-xs"
                       >
                         <div className="md:col-span-5 space-y-3">
                           <div>
-                            <label className="block text-zinc-400 mb-1 font-semibold">
+                            <label className="block text-zinc-300 mb-1 font-semibold">
                               عنوان النافذة
                             </label>
                             <input
@@ -1193,12 +1555,12 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                               value={newWinTitle}
                               onChange={(e) => setNewWinTitle(e.target.value)}
                               placeholder="مثال: روابط سريعة، متابعة المشاريع..."
-                              className="w-full h-9 bg-white/[0.04] border border-white/[0.09] rounded-lg px-3 text-white focus:outline-none focus:border-white/30"
+                              className="w-full h-9 bg-white/[0.05] border border-white/[0.12] rounded-lg px-3 text-white focus:outline-none focus:border-white/30"
                             />
                           </div>
                           {newWinType === 'iframe' && (
                             <div>
-                              <label className="block text-zinc-400 mb-1 font-semibold">
+                              <label className="block text-zinc-300 mb-1 font-semibold">
                                 رابط الموقع
                               </label>
                               <input
@@ -1206,12 +1568,12 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                                 value={newWinUrl}
                                 onChange={(e) => setNewWinUrl(e.target.value)}
                                 dir="ltr"
-                                className="w-full h-9 bg-white/[0.04] border border-white/[0.09] rounded-lg px-3 text-zinc-200 font-mono"
+                                className="w-full h-9 bg-white/[0.05] border border-white/[0.12] rounded-lg px-3 text-zinc-200 font-mono"
                               />
                             </div>
                           )}
                           <div>
-                            <label className="block text-zinc-400 mb-1 font-semibold">الحجم</label>
+                            <label className="block text-zinc-300 mb-1 font-semibold">الحجم</label>
                             <div className="grid grid-cols-3 gap-1.5">
                               {([1, 2, 3] as const).map((sp) => (
                                 <button
@@ -1221,7 +1583,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                                   className={`h-8 rounded-lg font-bold cursor-pointer ${
                                     newWinSpan === sp
                                       ? 'bg-white text-zinc-950'
-                                      : 'bg-white/[0.05] text-zinc-300'
+                                      : 'bg-white/[0.06] text-zinc-300'
                                   }`}
                                 >
                                   {sp === 1 ? 'عادي' : sp === 2 ? 'عريض' : 'كامل'}
@@ -1249,13 +1611,13 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                               className={`p-3 rounded-xl border text-right cursor-pointer transition-colors ${
                                 newWinType === tpl.type
                                   ? 'bg-white text-zinc-950 border-white'
-                                  : 'bg-white/[0.03] border-white/[0.07] text-zinc-300 hover:bg-white/[0.06]'
+                                  : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]'
                               }`}
                             >
                               <div className="font-bold text-[11.5px]">{tpl.label}</div>
                               <div
                                 className={`text-[10.5px] mt-0.5 line-clamp-2 ${
-                                  newWinType === tpl.type ? 'text-zinc-700' : 'text-zinc-500'
+                                  newWinType === tpl.type ? 'text-zinc-700' : 'text-zinc-400'
                                 }`}
                               >
                                 {tpl.desc}
@@ -1266,7 +1628,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       </form>
                     )}
 
-                    <div className="rounded-2xl bg-[#090a0d] border border-white/[0.07] divide-y divide-white/[0.06] overflow-hidden">
+                    <div className="rounded-2xl bg-white/[0.04] border border-white/[0.1] divide-y divide-white/[0.08] overflow-hidden">
                       {orderedWindows.map((win, idx) => {
                         const isSelected = selectedWin?.id === win.id;
                         const cols = win.mosaicCols ?? 4;
@@ -1356,12 +1718,56 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
               );
             })()}
 
-            {/* ==================== TAB 2: ALBUM VISIBILITY & VIRTUAL ALBUMS ==================== */}
+            {/* ==================== TAB 2: ALBUM SETTINGS ==================== */}
             {activeTab === 'album' && (
               <div className="space-y-6" data-testid="settings-album-panel">
+                {/* Section 0: Default Photo Grid Density */}
+                <div className="rounded-2xl bg-white/[0.04] border border-white/[0.1] p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-[13px] font-bold text-white">حجم عرض الصور الافتراضي</h3>
+                    <p className="text-[11.5px] text-zinc-400 mt-0.5">
+                      يُطبَّق تلقائياً عند فتح الألبوم ويمكنك تبديله فورياً من أيقونة الحجم داخل المعرض.
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center p-1 rounded-xl bg-black/25 border border-white/[0.1] gap-1">
+                    {(
+                      [
+                        { id: 'large', label: 'كبير' },
+                        { id: 'medium', label: 'متوسط' },
+                        { id: 'compact', label: 'مدمج' },
+                      ] as { id: AlbumGridDensity; label: string }[]
+                    ).map((opt) => {
+                      const active = (albumConfig.defaultGridDensity || 'large') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`album-default-density-${opt.id}`}
+                          onClick={() =>
+                            onUpdateDb((prev) => ({
+                              ...prev,
+                              albumConfig: {
+                                ...normalizeAlbumConfig(prev.albumConfig),
+                                defaultGridDensity: opt.id,
+                              },
+                            }))
+                          }
+                          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-white text-zinc-950 font-bold'
+                              : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Section 1: Disk Folders Visibility */}
-                <div className="rounded-2xl bg-[#090a0d] border border-white/[0.07] overflow-hidden">
-                  <div className="px-5 py-4 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-2xl bg-white/[0.04] border border-white/[0.1] overflow-hidden">
+                  <div className="px-5 py-4 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="text-[13px] font-bold text-white">
                         ظهور مجلدات الجهاز في الألبوم
@@ -1371,7 +1777,8 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       </p>
                     </div>
                     {(albumConfig.hiddenFromAllFolders.length > 0 ||
-                      albumConfig.hiddenAlbumFolders.length > 0) && (
+                      albumConfig.hiddenAlbumFolders.length > 0 ||
+                      (albumConfig.hiddenCustomAlbumIds?.length || 0) > 0) && (
                       <button
                         type="button"
                         data-testid="album-reset-visibility-btn"
@@ -1382,11 +1789,12 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                               ...normalizeAlbumConfig(prev.albumConfig),
                               hiddenFromAllFolders: [],
                               hiddenAlbumFolders: [],
+                              hiddenCustomAlbumIds: [],
                             },
                           }));
-                          onShowToast?.('تم إظهار جميع مجلدات الجهاز في الألبوم');
+                          onShowToast?.('تم إظهار جميع المجلدات والألبومات المخصصة');
                         }}
-                        className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-zinc-100 text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>إظهار الكل</span>
@@ -1395,12 +1803,12 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                   </div>
 
                   {diskAlbumFolders.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-zinc-500">
-                      لا توجد مجلدات صور أو فيديو مضافة بعد. يمكنك ربط مجلداتك من قسم «المجلدات والتخزين».
+                    <div className="p-8 text-center text-xs text-zinc-400">
+                      لا توجد مجلدات صور أو فيديو مضافة بعد. اربط مجلداتك من القسم أدناه.
                     </div>
                   ) : (
-                    <div className="divide-y divide-white/[0.06]">
-                      <div className="grid grid-cols-12 px-5 py-2.5 text-[11px] font-semibold text-zinc-500 bg-white/[0.015]">
+                    <div className="divide-y divide-white/[0.08]">
+                      <div className="grid grid-cols-12 px-5 py-2.5 text-[11px] font-semibold text-zinc-400 bg-black/15">
                         <span className="col-span-6">المجلد</span>
                         <span className="col-span-3 text-center">في «كل الصور»</span>
                         <span className="col-span-3 text-center">إظهار كألبوم</span>
@@ -1412,15 +1820,15 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                           <div
                             key={folder.name}
                             data-testid={`album-folder-row-${folder.name}`}
-                            className="grid grid-cols-12 items-center px-5 py-3 hover:bg-white/[0.02] transition-colors"
+                            className="grid grid-cols-12 items-center px-5 py-3 hover:bg-white/[0.03] transition-colors"
                           >
                             <div className="col-span-6 flex items-center gap-2.5 min-w-0 pl-2">
-                              <FolderOpen className="w-4 h-4 text-zinc-500 shrink-0" />
+                              <FolderOpen className="w-4 h-4 text-zinc-400 shrink-0" />
                               <div className="min-w-0">
                                 <div className="text-xs font-semibold text-zinc-100 truncate">
                                   {folder.name}
                                 </div>
-                                <div className="text-[10.5px] text-zinc-500 tabular-nums">
+                                <div className="text-[10.5px] text-zinc-400 tabular-nums">
                                   {folder.total} عنصر
                                   {folder.photos > 0 ? ` · ${folder.photos} صورة` : ''}
                                   {folder.videos > 0 ? ` · ${folder.videos} فيديو` : ''}
@@ -1468,17 +1876,17 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                   )}
                 </div>
 
-                {/* Section 2: Zero-Duplicate Custom Virtual Albums */}
+                {/* Section 2: Zero-Duplicate Custom Virtual Albums WITH Show/Hide Toggle */}
                 <div
                   data-testid="custom-virtual-albums-section"
-                  className="rounded-2xl bg-[#090a0d] border border-white/[0.07] overflow-hidden"
+                  className="rounded-2xl bg-white/[0.04] border border-white/[0.1] overflow-hidden"
                 >
-                  <div className="px-5 py-4 border-b border-white/[0.07]">
+                  <div className="px-5 py-4 border-b border-white/[0.08]">
                     <h3 className="text-[13px] font-bold text-white">
                       الألبومات المخصصة داخل التطبيق (بدون تكرار الملفات)
                     </h3>
                     <p className="text-[11.5px] text-zinc-400 mt-0.5">
-                      أنشئ مجلدات تنظيمية خاصة بك وضع نفس الصورة في أكثر من ألبوم بحرية، دون نسخ ملفها على القرص أو مضاعفة المساحة.
+                      أنشئ ألبومات خاصة وتحكم بإظهارها أو إخفائها في شريط الألبوم تماماً مثل مجلدات الجهاز.
                     </p>
                   </div>
 
@@ -1490,7 +1898,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                         value={newVirtualAlbumName}
                         onChange={(e) => setNewVirtualAlbumName(e.target.value)}
                         placeholder="اسم الألبوم الجديد (مثال: سفريات 2026، ذكريات العائلة)..."
-                        className="flex-1 h-9 bg-white/[0.04] border border-white/[0.09] focus:border-white/30 rounded-lg px-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+                        className="flex-1 h-9 bg-white/[0.05] border border-white/[0.12] focus:border-white/30 rounded-lg px-3 text-xs text-white placeholder:text-zinc-400 focus:outline-none"
                       />
                       <button
                         type="submit"
@@ -1504,22 +1912,30 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                     </form>
 
                     {albumConfig.customAlbums.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-white/[0.09] p-6 text-center text-xs text-zinc-500">
+                      <div className="rounded-xl border border-dashed border-white/[0.12] p-6 text-center text-xs text-zinc-400">
                         لم تنشئ أي ألبوم مخصص بعد. بعد إنشائه هنا يمكنك إضافة أي صورة إليه (أو إلى عدة ألبومات معاً) من نافذة الألبوم أو من عارض الصور مباشرة.
                       </div>
                     ) : (
-                      <div className="rounded-xl border border-white/[0.07] divide-y divide-white/[0.06] overflow-hidden">
+                      <div className="rounded-xl border border-white/[0.09] divide-y divide-white/[0.08] overflow-hidden">
+                        <div className="grid grid-cols-12 px-4 py-2 text-[11px] font-semibold text-zinc-400 bg-black/15">
+                          <span className="col-span-6">الألبوم المخصص</span>
+                          <span className="col-span-3 text-center">إظهار في الشريط</span>
+                          <span className="col-span-3 text-left">إدارة</span>
+                        </div>
                         {albumConfig.customAlbums.map((album) => {
                           const count = countMediaInCustomVirtualAlbum(db.mediaItems, album);
                           const isRenaming = renamingAlbumId === album.id;
+                          const isShownInBar = !(albumConfig.hiddenCustomAlbumIds || []).includes(
+                            album.id
+                          );
                           return (
                             <div
                               key={album.id}
                               data-testid={`virtual-album-row-${album.id}`}
-                              className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white/[0.02] hover:bg-white/[0.04] transition-colors"
+                              className="grid grid-cols-12 items-center gap-2 px-4 py-2.5 bg-white/[0.02] hover:bg-white/[0.05] transition-colors"
                             >
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <Images className="w-4 h-4 text-zinc-400 shrink-0" />
+                              <div className="col-span-6 flex items-center gap-2.5 min-w-0">
+                                <Images className="w-4 h-4 text-zinc-300 shrink-0" />
                                 {isRenaming ? (
                                   <input
                                     type="text"
@@ -1530,21 +1946,38 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                                       if (e.key === 'Enter') handleSaveRenameVirtualAlbum(album.id);
                                       if (e.key === 'Escape') setRenamingAlbumId(null);
                                     }}
-                                    className="h-7 flex-1 max-w-[240px] bg-black/50 border border-white/25 rounded-md px-2 text-xs text-white focus:outline-none"
+                                    className="h-7 flex-1 max-w-[220px] bg-black/40 border border-white/25 rounded-md px-2 text-xs text-white focus:outline-none"
                                   />
                                 ) : (
                                   <div className="min-w-0">
                                     <div className="text-xs font-semibold text-white truncate">
                                       {album.name}
                                     </div>
-                                    <div className="text-[10.5px] text-zinc-500 tabular-nums">
+                                    <div className="text-[10.5px] text-zinc-400 tabular-nums">
                                       {count} عنصر مرتبط
                                     </div>
                                   </div>
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="col-span-3 flex items-center justify-center">
+                                <SwitchToggle
+                                  checked={isShownInBar}
+                                  testId={`toggle-custom-album-bar-${album.id}`}
+                                  ariaLabel={`إظهار الألبوم المخصص ${album.name} في شريط الألبوم`}
+                                  onChange={() =>
+                                    onUpdateDb((prev) => ({
+                                      ...prev,
+                                      albumConfig: toggleCustomVirtualAlbumHidden(
+                                        normalizeAlbumConfig(prev.albumConfig),
+                                        album.id
+                                      ),
+                                    }))
+                                  }
+                                />
+                              </div>
+
+                              <div className="col-span-3 flex items-center justify-end gap-1.5 shrink-0">
                                 {isRenaming ? (
                                   <button
                                     type="button"
@@ -1563,7 +1996,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                                       setRenamingAlbumText(album.name);
                                     }}
                                     aria-label={`تعديل اسم ${album.name}`}
-                                    className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 cursor-pointer"
+                                    className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-zinc-200 cursor-pointer"
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>
@@ -1572,7 +2005,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                                   type="button"
                                   onClick={() => handleDeleteVirtualAlbum(album.id, album.name)}
                                   aria-label={`حذف ألبوم ${album.name}`}
-                                  className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 cursor-pointer"
+                                  className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1582,6 +2015,292 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                         })}
                       </div>
                     )}
+                  </div>
+                </div>
+
+                {/* Section 3: Album Watched Folders */}
+                {renderWatchedFolderCard(
+                  'media',
+                  'media_folders',
+                  'مجلدات الصور والفيديو المرتبطة',
+                  'مسار مجلد الصور والفيديو...',
+                  ImageIcon,
+                  db.mediaItems.length
+                )}
+              </div>
+            )}
+
+            {/* ==================== TAB 3: NOTES SETTINGS ==================== */}
+            {activeTab === 'notes' && (
+              <div className="space-y-5 text-xs" data-testid="settings-notes-panel">
+                <div className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-4">
+                  <div>
+                    <h3 className="text-[13px] font-bold text-white">تفضيلات مساحة الملاحظات</h3>
+                    <p className="text-[11.5px] text-zinc-400 mt-0.5">
+                      تحكم بالخط الافتراضي ونمط العرض لجميع صفحاتك داخل نافذة الملاحظات.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-3.5 rounded-xl bg-black/20 border border-white/[0.08]">
+                      <div className="text-zinc-400 text-[11px]">إجمالي الصفحات</div>
+                      <div className="text-lg font-extrabold font-mono text-white mt-1 tabular-nums">
+                        {db.notes.length}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-black/20 border border-white/[0.08]">
+                      <div className="text-zinc-400 text-[11px]">الصفحات المثبتة</div>
+                      <div className="text-lg font-extrabold font-mono text-white mt-1 tabular-nums">
+                        {db.notes.filter((n) => n.pinned).length}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-black/20 border border-white/[0.08]">
+                      <div className="text-zinc-400 text-[11px]">إجمالي الكتل</div>
+                      <div className="text-lg font-extrabold font-mono text-white mt-1 tabular-nums">
+                        {db.notes.reduce((sum, n) => sum + (n.blocks?.length || 0), 0)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.08]">
+                    <div>
+                      <div className="font-semibold text-zinc-100">تطبيق عرض كامل على كل الصفحات</div>
+                      <div className="text-[11px] text-zinc-400">
+                        توسيع مساحة الكتابة لجميع الملاحظات الحالية دفعة واحدة.
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateDb((prev) => ({
+                            ...prev,
+                            notes: prev.notes.map((n) => ({ ...n, fullWidth: true })),
+                          }));
+                          onShowToast?.('تم تفعيل العرض الكامل لجميع الملاحظات');
+                        }}
+                        className="h-8 px-3 rounded-lg bg-white text-zinc-950 font-bold hover:bg-zinc-200 cursor-pointer"
+                      >
+                        تفعيل للكل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateDb((prev) => ({
+                            ...prev,
+                            notes: prev.notes.map((n) => ({ ...n, fullWidth: false })),
+                          }));
+                          onShowToast?.('تمت استعادة العرض القياسي لجميع الملاحظات');
+                        }}
+                        className="h-8 px-3 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 font-semibold cursor-pointer"
+                      >
+                        عرض قياسي
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== TAB 4: LIBRARY SETTINGS ==================== */}
+            {activeTab === 'library' && (
+              <div className="space-y-5 text-xs" data-testid="settings-library-panel">
+                {renderWatchedFolderCard(
+                  'books',
+                  'books_folders',
+                  'مجلدات المكتبة والكتب (PDF / TXT / MD)',
+                  'مسار مجلد الكتب...',
+                  BookOpen,
+                  db.books.length
+                )}
+
+                <div className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-3.5">
+                  <div>
+                    <h3 className="text-[13px] font-bold text-white">مظهر صفحات القراءة</h3>
+                    <p className="text-[11.5px] text-zinc-400 mt-0.5">
+                      تطبيق نمط صفحة موحد على جميع كتبك المفتوحة في قارئ المكتبة.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { id: 'dark', label: 'ليلي داكن' },
+                        { id: 'sepia', label: 'ورقي دافئ (Sepia)' },
+                        { id: 'white', label: 'أبيض ناصع' },
+                      ] as const
+                    ).map((themeOpt) => (
+                      <button
+                        key={themeOpt.id}
+                        type="button"
+                        onClick={() => {
+                          onUpdateDb((prev) => ({
+                            ...prev,
+                            books: prev.books.map((b) => ({ ...b, pageTheme: themeOpt.id })),
+                          }));
+                          onShowToast?.(`تم تطبيق المظهر «${themeOpt.label}» على جميع الكتب`);
+                        }}
+                        className="h-8 px-3.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.1] text-zinc-100 font-semibold transition-colors cursor-pointer"
+                      >
+                        {themeOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== TAB 5: SERIES SETTINGS ==================== */}
+            {activeTab === 'series' && (
+              <div className="space-y-5 text-xs" data-testid="settings-series-panel">
+                {renderWatchedFolderCard(
+                  'tv',
+                  'tv_folders',
+                  'مجلدات المسلسلات والأفلام المحلية',
+                  'مسار مجلد المسلسلات...',
+                  Film,
+                  db.tvEpisodes.length
+                )}
+                {renderSnapshotDirCard()}
+              </div>
+            )}
+
+            {/* ==================== TAB 6: MUSIC SETTINGS ==================== */}
+            {activeTab === 'music' && (
+              <div className="space-y-5 text-xs" data-testid="settings-music-panel">
+                {renderWatchedFolderCard(
+                  'music',
+                  'music_folders',
+                  'مجلدات الموسيقى والصوتيات المحلية',
+                  'مسار مجلد الموسيقى...',
+                  Music,
+                  (db.audioTracks || []).length
+                )}
+
+                <div className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-[13px] font-bold text-white">الترتيب الافتراضي للمقاطع الصوتية</h3>
+                    <p className="text-[11.5px] text-zinc-400 mt-0.5">
+                      اختر كيف تُعرض مكتبة الموسيقى عند فتحها.
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center p-1 rounded-xl bg-black/25 border border-white/[0.1] gap-1">
+                    {(
+                      [
+                        { id: 'newest', label: 'الأحدث' },
+                        { id: 'oldest', label: 'الأقدم' },
+                        { id: 'custom', label: 'مخصص' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (db.audioSortMode || 'newest') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateDb((prev) => ({ ...prev, audioSortMode: opt.id }))
+                          }
+                          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-white text-zinc-950 font-bold'
+                              : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== TAB 7: PLANNER & TASKS SETTINGS ==================== */}
+            {activeTab === 'planner' && (
+              <div className="space-y-5 text-xs" data-testid="settings-planner-panel">
+                <div className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-4">
+                  <div>
+                    <h3 className="text-[13px] font-bold text-white">إعدادات التخطيط والتركيز اليومي</h3>
+                    <p className="text-[11.5px] text-zinc-400 mt-0.5">
+                      حدد السعة اليومية لجلسات التركيز ونية اليوم الافتراضية.
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between mb-1.5">
+                      <span className="text-zinc-300 font-semibold">سعة التركيز اليومية (دقيقة)</span>
+                      <span className="font-mono text-white font-bold tabular-nums">
+                        {db.focusStats?.dailyCapacityMin ?? 240} دقيقة
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={60}
+                      max={600}
+                      step={30}
+                      aria-label="سعة التركيز اليومية"
+                      value={db.focusStats?.dailyCapacityMin ?? 240}
+                      onChange={(e) => {
+                        const mins = Number(e.target.value);
+                        onUpdateDb((prev) => ({
+                          ...prev,
+                          focusStats: {
+                            date: prev.focusStats?.date || new Date().toISOString().slice(0, 10),
+                            sessionsToday: prev.focusStats?.sessionsToday || 0,
+                            minutesToday: prev.focusStats?.minutesToday || 0,
+                            totalMinutes: prev.focusStats?.totalMinutes || 0,
+                            dailyCapacityMin: mins,
+                          },
+                        }));
+                      }}
+                      className="w-full accent-white cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-300 font-semibold mb-1.5">نية اليوم الرئيسية</label>
+                    <input
+                      type="text"
+                      value={db.dailyIntention || ''}
+                      onChange={(e) =>
+                        onUpdateDb((prev) => ({ ...prev, dailyIntention: e.target.value }))
+                      }
+                      placeholder="ما هو أهم هدف تريد إنجازه اليوم؟"
+                      className="w-full h-9 bg-white/[0.05] border border-white/[0.12] focus:border-white/30 rounded-lg px-3 text-white placeholder:text-zinc-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== TAB 8: MANGA & STORIES SETTINGS ==================== */}
+            {activeTab === 'manga' && (
+              <div className="space-y-5 text-xs" data-testid="settings-manga-panel">
+                <div className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-4">
+                  <div>
+                    <h3 className="text-[13px] font-bold text-white">استوديو القصص والمانجا</h3>
+                    <p className="text-[11.5px] text-zinc-400 mt-0.5">
+                      نظرة سريعة على مشاريعك القصصية المحفوظة محلياً داخل قاعدة بيانات NEXUS.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-3.5 rounded-xl bg-black/20 border border-white/[0.08]">
+                      <div className="text-zinc-400 text-[11px]">المشاريع</div>
+                      <div className="text-lg font-extrabold font-mono text-white mt-1 tabular-nums">
+                        {(db.mangaProjects || []).length}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-black/20 border border-white/[0.08]">
+                      <div className="text-zinc-400 text-[11px]">إجمالي الفصول</div>
+                      <div className="text-lg font-extrabold font-mono text-white mt-1 tabular-nums">
+                        {(db.mangaProjects || []).reduce((s, p) => s + p.chapters.length, 0)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-black/20 border border-white/[0.08]">
+                      <div className="text-zinc-400 text-[11px]">الشخصيات المسجلة</div>
+                      <div className="text-lg font-extrabold font-mono text-white mt-1 tabular-nums">
+                        {(db.mangaProjects || []).reduce((s, p) => s + p.characters.length, 0)}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1608,8 +2327,8 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                           }
                           className={`p-3 rounded-xl border text-right transition-colors cursor-pointer ${
                             active
-                              ? 'border-white bg-white/[0.08] text-white'
-                              : 'border-white/[0.07] bg-[#090a0d] hover:border-white/20 text-zinc-300'
+                              ? 'border-white bg-white/[0.12] text-white'
+                              : 'border-white/[0.1] bg-white/[0.04] hover:border-white/25 text-zinc-200'
                           }`}
                         >
                           <div className="flex items-center gap-1.5 mb-2">
@@ -1631,8 +2350,8 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
 
                 {/* Grid, Surface & Typography Cards */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="p-4 rounded-2xl bg-[#090a0d] border border-white/[0.07] space-y-4">
-                    <h4 className="font-bold text-zinc-200">الشبكة والمسافات</h4>
+                  <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-4">
+                    <h4 className="font-bold text-zinc-100">الشبكة والمسافات</h4>
 
                     <div>
                       <label className="block text-zinc-400 mb-1.5">وضع العرض</label>
@@ -1643,7 +2362,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                           className={`h-8 rounded-lg font-semibold transition-colors cursor-pointer ${
                             (design.layoutMode ?? 'grid') === 'grid'
                               ? 'bg-white text-zinc-950 font-bold'
-                              : 'bg-white/[0.04] text-zinc-300 border border-white/[0.07]'
+                              : 'bg-white/[0.05] text-zinc-200 border border-white/[0.09]'
                           }`}
                         >
                           شبكة متكاملة
@@ -1654,7 +2373,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                           className={`h-8 rounded-lg font-semibold transition-colors cursor-pointer ${
                             design.layoutMode === 'horizontal'
                               ? 'bg-white text-zinc-950 font-bold'
-                              : 'bg-white/[0.04] text-zinc-300 border border-white/[0.07]'
+                              : 'bg-white/[0.05] text-zinc-200 border border-white/[0.09]'
                           }`}
                         >
                           صف أفقي
@@ -1673,7 +2392,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                             className={`h-8 rounded-lg font-bold tabular-nums transition-colors cursor-pointer ${
                               design.gridCols === cols
                                 ? 'bg-white text-zinc-950'
-                                : 'bg-white/[0.04] text-zinc-300 border border-white/[0.07]'
+                                : 'bg-white/[0.05] text-zinc-200 border border-white/[0.09]'
                             }`}
                           >
                             {cols}
@@ -1700,13 +2419,13 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-[#090a0d] border border-white/[0.07] space-y-4">
-                    <h4 className="font-bold text-zinc-200">الزجاج والسطح</h4>
+                  <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-4">
+                    <h4 className="font-bold text-zinc-100">الزجاج والسطح</h4>
 
                     <div className="grid grid-cols-2 gap-2">
                       <label className="block cursor-pointer">
                         <span className="block text-zinc-400 mb-1.5">الخلفية</span>
-                        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08]">
+                        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/[0.1]">
                           <span
                             className="w-4 h-4 rounded border border-white/20 shrink-0"
                             style={{ backgroundColor: design.bgColor }}
@@ -1727,7 +2446,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       </label>
                       <label className="block cursor-pointer">
                         <span className="block text-zinc-400 mb-1.5">سطح النوافذ</span>
-                        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08]">
+                        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/[0.1]">
                           <span
                             className="w-4 h-4 rounded border border-white/20 shrink-0"
                             style={{ backgroundColor: design.surfaceColor }}
@@ -1782,8 +2501,8 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       />
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
-                      <span className="text-zinc-300 font-semibold">تكيف الزجاج مع الخلفية</span>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
+                      <span className="text-zinc-200 font-semibold">تكيف الزجاج مع الخلفية</span>
                       <SwitchToggle
                         checked={Boolean(
                           design.adaptiveGlassTint ?? design.themeId === 'adaptive_glass'
@@ -1794,15 +2513,15 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-[#090a0d] border border-white/[0.07] space-y-4">
-                    <h4 className="font-bold text-zinc-200">الخط والخلفية</h4>
+                  <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-4">
+                    <h4 className="font-bold text-zinc-100">الخط والخلفية</h4>
 
                     <div>
                       <label className="block text-zinc-400 mb-1.5">الخط العربي</label>
                       <select
                         value={design.fontFamily}
                         onChange={(e) => updateDesign({ fontFamily: e.target.value })}
-                        className="w-full h-9 bg-[#0c0d11] border border-white/[0.09] rounded-lg px-2.5 text-white"
+                        className="w-full h-9 bg-zinc-900/80 border border-white/[0.14] rounded-lg px-2.5 text-white"
                       >
                         <option value="'Thmanyah Sans', 'IBM Plex Sans Arabic', 'Cairo', sans-serif">
                           خط ثمانية الرسمي (Thmanyah Sans)
@@ -1880,421 +2599,11 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
               </div>
             )}
 
-            {/* ==================== TAB 4: FOLDERS & STORAGE ==================== */}
-            {activeTab === 'folders' && (
+            {/* ==================== TAB 10: SYSTEM & STORAGE ==================== */}
+            {activeTab === 'system' && (
               <div className="space-y-5 text-xs">
-                {/* Watched Source Folders Manager */}
-                <div className="rounded-2xl bg-[#090a0d] border border-white/[0.07] overflow-hidden">
-                  <div className="px-5 py-4 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-[13px] font-bold text-white">
-                        مجلدات الوسائط والمصادر المحلية
-                      </h3>
-                      <p className="text-[11.5px] text-zinc-400 mt-0.5">
-                        اربط مجلدات جهازك للصور، الكتب، المسلسلات، والصوتيات ليتم فحصها ومزامنتها محلياً.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isUpdatingFolders}
-                      onClick={() => handleRescanCategoryNow('all')}
-                      className="h-8 px-3.5 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${isUpdatingFolders ? 'animate-spin' : ''}`}
-                      />
-                      <span>مزامنة الكل</span>
-                    </button>
-                  </div>
-
-                  <div className="p-5 space-y-3">
-                    {foldersStatusMsg && (
-                      <div
-                        className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-                          foldersStatusMsg.isError
-                            ? 'bg-rose-950/40 border-rose-500/30 text-rose-200'
-                            : 'bg-white/[0.05] border-white/[0.12] text-zinc-100'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>{foldersStatusMsg.text}</span>
-                      </div>
-                    )}
-
-                    {(
-                      [
-                        {
-                          cat: 'media' as WatchedCategory,
-                          cfgKey: 'media_folders' as const,
-                          title: 'الألبوم (الصور والفيديو)',
-                          placeholder: 'مسار مجلد الصور والفيديو...',
-                          Icon: ImageIcon,
-                          count: db.mediaItems.length,
-                        },
-                        {
-                          cat: 'books' as WatchedCategory,
-                          cfgKey: 'books_folders' as const,
-                          title: 'المكتبة (PDF / TXT / MD)',
-                          placeholder: 'مسار مجلد الكتب...',
-                          Icon: BookOpen,
-                          count: db.books.length,
-                        },
-                        {
-                          cat: 'tv' as WatchedCategory,
-                          cfgKey: 'tv_folders' as const,
-                          title: 'المسلسلات والأفلام',
-                          placeholder: 'مسار مجلد المسلسلات...',
-                          Icon: Film,
-                          count: db.tvEpisodes.length,
-                        },
-                        {
-                          cat: 'music' as WatchedCategory,
-                          cfgKey: 'music_folders' as const,
-                          title: 'الموسيقى والصوتيات',
-                          placeholder: 'مسار مجلد الموسيقى...',
-                          Icon: Music,
-                          count: (db.audioTracks || []).length,
-                        },
-                      ] as const
-                    ).map(({ cat, cfgKey, title, placeholder, Icon, count }) => {
-                      const foldersList = watchedFolders[cfgKey] || [];
-                      return (
-                        <div
-                          key={cat}
-                          className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.07] space-y-3"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <Icon className="w-4 h-4 text-zinc-400" />
-                              <span className="font-bold text-white text-xs">{title}</span>
-                              <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
-                                ({foldersList.length} مجلد · {count} عنصر)
-                              </span>
-                            </div>
-
-                            <button
-                              type="button"
-                              disabled={isUpdatingFolders}
-                              onClick={() => handleRescanCategoryNow(cat)}
-                              className="h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-40 text-zinc-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <RefreshCw className="w-3 h-3" />
-                              <span>مزامنة</span>
-                            </button>
-                          </div>
-
-                          {foldersList.length > 0 && (
-                            <div className="space-y-1.5">
-                              {foldersList.map((folderPath) => {
-                                const isEditingThis =
-                                  editingFolderTarget?.category === cat &&
-                                  editingFolderTarget?.oldPath === folderPath;
-                                return (
-                                  <div
-                                    key={folderPath}
-                                    className="px-3 py-2 rounded-lg bg-black/40 border border-white/[0.06] space-y-2"
-                                  >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <code
-                                        dir="ltr"
-                                        className="text-zinc-200 font-mono text-[11px] break-all flex-1"
-                                      >
-                                        {folderPath}
-                                      </code>
-                                      <div className="flex items-center gap-1.5 shrink-0">
-                                        <button
-                                          type="button"
-                                          disabled={isUpdatingFolders}
-                                          onClick={() =>
-                                            setEditingFolderTarget(
-                                              isEditingThis
-                                                ? null
-                                                : {
-                                                    category: cat,
-                                                    oldPath: folderPath,
-                                                    nextPath: folderPath,
-                                                  }
-                                            )
-                                          }
-                                          className="h-7 px-2.5 rounded-md bg-white/[0.06] hover:bg-white/[0.14] text-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                                        >
-                                          <Pencil className="w-3 h-3" />
-                                          <span>تغيير</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={isUpdatingFolders}
-                                          onClick={() =>
-                                            handleWatchedFolderAction({
-                                              category: cat,
-                                              action: 'remove',
-                                              oldFolderPath: folderPath,
-                                            })
-                                          }
-                                          className="h-7 px-2.5 rounded-md bg-white/[0.05] hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                                        >
-                                          <Trash2 className="w-3 h-3" />
-                                          <span>إزالة</span>
-                                        </button>
-                                      </div>
-                                    </div>
-
-                                    {isEditingThis && editingFolderTarget && (
-                                      <div className="flex flex-col sm:flex-row gap-1.5 pt-2 border-t border-white/[0.07]">
-                                        <input
-                                          type="text"
-                                          dir="ltr"
-                                          value={editingFolderTarget.nextPath}
-                                          onChange={(e) =>
-                                            setEditingFolderTarget({
-                                              ...editingFolderTarget,
-                                              nextPath: e.target.value,
-                                            })
-                                          }
-                                          aria-label={`تعديل مسار ${folderPath}`}
-                                          className="flex-1 h-8 bg-black/50 border border-white/20 rounded-md px-2.5 text-xs text-white font-mono focus:outline-none"
-                                        />
-                                        <button
-                                          type="button"
-                                          disabled={isUpdatingFolders}
-                                          onClick={() =>
-                                            handleWatchedFolderAction({
-                                              category: cat,
-                                              action: 'replace',
-                                              oldFolderPath: folderPath,
-                                              folderPath: editingFolderTarget.nextPath,
-                                            })
-                                          }
-                                          className="h-8 px-3 rounded-md bg-white text-zinc-950 text-[11px] font-bold cursor-pointer"
-                                        >
-                                          حفظ
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={isUpdatingFolders}
-                                          onClick={() =>
-                                            handleWatchedFolderAction({
-                                              category: cat,
-                                              action: 'browse_replace',
-                                              oldFolderPath: folderPath,
-                                            })
-                                          }
-                                          className="h-8 px-2.5 rounded-md bg-white/[0.08] text-zinc-200 text-[11px] font-semibold cursor-pointer"
-                                        >
-                                          استعراض...
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => setEditingFolderTarget(null)}
-                                          className="h-8 px-2.5 rounded-md bg-white/[0.04] text-zinc-400 text-[11px] cursor-pointer"
-                                        >
-                                          إلغاء
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          <div className="flex flex-col sm:flex-row gap-1.5">
-                            <input
-                              type="text"
-                              dir="ltr"
-                              value={newFolderInputs[cat]}
-                              onChange={(e) =>
-                                setNewFolderInputs((prev) => ({
-                                  ...prev,
-                                  [cat]: e.target.value,
-                                }))
-                              }
-                              placeholder={placeholder}
-                              aria-label={`إضافة مسار ${title}`}
-                              className="flex-1 h-8 bg-white/[0.04] border border-white/[0.08] focus:border-white/30 rounded-lg px-3 text-zinc-100 font-mono text-xs focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              disabled={isUpdatingFolders || !newFolderInputs[cat].trim()}
-                              onClick={() =>
-                                handleWatchedFolderAction({
-                                  category: cat,
-                                  action: 'add',
-                                  folderPath: newFolderInputs[cat],
-                                })
-                              }
-                              className="h-8 px-3 rounded-lg bg-white/[0.1] hover:bg-white/[0.18] disabled:opacity-35 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>إضافة</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isUpdatingFolders}
-                              onClick={() =>
-                                handleWatchedFolderAction({
-                                  category: cat,
-                                  action: 'browse_add',
-                                })
-                              }
-                              className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 font-bold text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
-                            >
-                              <FolderOpen className="w-3.5 h-3.5" />
-                              <span>استعراض</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Video Player Screenshots Directory Manager */}
-                {(() => {
-                  const activeSnapshotDir = resolveSnapshotSaveDir(
-                    db.videoSnapshotDir,
-                    defaultSnapshotDir || 'المستندات (Documents)'
-                  );
-                  const hasCustomSnapshotDir = Boolean((db.videoSnapshotDir || '').trim());
-                  return (
-                    <div
-                      data-testid="settings-snapshot-dir-card"
-                      className="p-5 rounded-2xl bg-[#090a0d] border border-white/[0.07] space-y-3.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <Camera className="w-4 h-4 text-zinc-300" />
-                          <div>
-                            <h4 className="font-bold text-white text-[13px]">
-                              مسار حفظ لقطات شاشة الفيديو
-                            </h4>
-                            <p className="text-[11px] text-zinc-400">
-                              تُحفظ لقطات مشغّل الفيديو في المستندات افتراضياً أو في أي مجلد تختاره هنا.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="px-3 py-2 rounded-lg bg-black/40 border border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-zinc-400">المجلد الفعلي:</span>
-                        <code
-                          dir="ltr"
-                          data-testid="snapshot-dir-active-path"
-                          className="text-zinc-100 font-mono text-xs break-all"
-                        >
-                          {activeSnapshotDir}
-                        </code>
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          dir="ltr"
-                          data-testid="snapshot-dir-input"
-                          value={snapshotDirInput}
-                          onChange={(e) => setSnapshotDirInput(e.target.value)}
-                          placeholder={defaultSnapshotDir || 'C:\\Users\\User\\Documents'}
-                          aria-label="مسار حفظ لقطات شاشة الفيديو"
-                          className="flex-1 h-9 bg-white/[0.04] border border-white/[0.08] focus:border-white/30 rounded-lg px-3 text-zinc-100 font-mono text-xs focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          data-testid="snapshot-dir-save-btn"
-                          onClick={() => {
-                            const cleaned = snapshotDirInput.trim();
-                            onUpdateDb((prev) => ({
-                              ...prev,
-                              videoSnapshotDir: cleaned || undefined,
-                            }));
-                            const msg = cleaned
-                              ? `تم تحديث مسار لقطات الشاشة إلى: ${cleaned}`
-                              : 'تمت استعادة مجلد المستندات';
-                            setSnapshotStatusMsg(msg);
-                            onShowToast?.(msg);
-                          }}
-                          className="h-9 px-3.5 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                        >
-                          <Save className="w-3.5 h-3.5" />
-                          <span>حفظ</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isPickingSnapshotDir}
-                          onClick={async () => {
-                            setIsPickingSnapshotDir(true);
-                            try {
-                              const picked = await pickAnyComputerFolder(
-                                'اختر مجلد حفظ لقطات شاشة الفيديو'
-                              );
-                              if (picked) {
-                                setSnapshotDirInput(picked);
-                                onUpdateDb((prev) => ({
-                                  ...prev,
-                                  videoSnapshotDir: picked,
-                                }));
-                                const msg = `تم تعيين مجلد لقطات الشاشة: ${picked}`;
-                                setSnapshotStatusMsg(msg);
-                                onShowToast?.(msg);
-                              }
-                            } finally {
-                              setIsPickingSnapshotDir(false);
-                            }
-                          }}
-                          className="h-9 px-3.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-100 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                        >
-                          <FolderOpen className="w-3.5 h-3.5" />
-                          <span>استعراض</span>
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (
-                              activeSnapshotDir &&
-                              activeSnapshotDir !== 'المستندات (Documents)'
-                            ) {
-                              void revealFileInExplorer(activeSnapshotDir, true);
-                            }
-                          }}
-                          className="h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] text-zinc-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <FolderOpen className="w-3.5 h-3.5" />
-                          <span>فتح المجلد</span>
-                        </button>
-                        {hasCustomSnapshotDir && (
-                          <button
-                            type="button"
-                            data-testid="snapshot-dir-reset-btn"
-                            onClick={() => {
-                              setSnapshotDirInput('');
-                              onUpdateDb((prev) => ({
-                                ...prev,
-                                videoSnapshotDir: undefined,
-                              }));
-                              const msg = 'تمت استعادة مجلد المستندات الافتراضي';
-                              setSnapshotStatusMsg(msg);
-                              onShowToast?.(msg);
-                            }}
-                            className="h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] text-zinc-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>استعادة المستندات</span>
-                          </button>
-                        )}
-                        {snapshotStatusMsg && (
-                          <span className="text-[11px] text-zinc-300 font-semibold">
-                            {snapshotStatusMsg}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-
                 {/* Vault DB Path & Backup */}
-                <div className="p-5 rounded-2xl bg-[#090a0d] border border-white/[0.07] space-y-3.5">
+                <div className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       <HardDrive className="w-4 h-4 text-zinc-300" />
@@ -2309,7 +2618,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="px-3 py-2 rounded-lg bg-black/40 border border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-3 py-2 rounded-lg bg-black/25 border border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
                     <span className="text-zinc-400">المسار النشط:</span>
                     <code dir="ltr" className="text-zinc-100 font-mono text-xs break-all">
                       {db.vaultPath || customPathInput || 'Life_OS'}
@@ -2324,7 +2633,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       onChange={(e) => setCustomPathInput(e.target.value)}
                       placeholder="C:/Users/Name/Documents/Life_OS"
                       aria-label="مسار مجلد قاعدة البيانات على الكمبيوتر"
-                      className="flex-1 h-9 bg-white/[0.04] border border-white/[0.08] focus:border-white/30 rounded-lg px-3 text-zinc-100 font-mono text-xs focus:outline-none"
+                      className="flex-1 h-9 bg-white/[0.05] border border-white/[0.1] focus:border-white/30 rounded-lg px-3 text-zinc-100 font-mono text-xs focus:outline-none"
                     />
                     <button
                       type="button"
@@ -2338,7 +2647,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       type="button"
                       disabled={isUpdatingVault}
                       onClick={handleBrowseComputerFolder}
-                      className="h-9 px-3.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-100 font-semibold whitespace-nowrap cursor-pointer"
+                      className="h-9 px-3.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-zinc-100 font-semibold whitespace-nowrap cursor-pointer"
                     >
                       استعراض
                     </button>
@@ -2349,7 +2658,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       type="button"
                       disabled={isUpdatingVault}
                       onClick={() => handleApplyVaultPath('load')}
-                      className="h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>تحميل من المسار</span>
@@ -2358,7 +2667,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       type="button"
                       disabled={isUpdatingVault}
                       onClick={() => handleApplyVaultPath('save')}
-                      className="h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Save className="w-3.5 h-3.5" />
                       <span>حفظ الآن</span>
@@ -2369,7 +2678,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                         const res = await openVaultFolderOnComputer(customPathInput || db.vaultPath);
                         setVaultStatusMsg({ text: res.message, isError: !res.success });
                       }}
-                      className="h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <FolderOpen className="w-3.5 h-3.5" />
                       <span>فتح المجلد</span>
@@ -2377,7 +2686,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                     <button
                       type="button"
                       onClick={handleExportBackup}
-                      className="h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>تصدير JSON</span>
@@ -2385,10 +2694,19 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                     <button
                       type="button"
                       onClick={handleImportBackup}
-                      className="h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.07] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.09] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       <span>استيراد JSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUpdatingFolders}
+                      onClick={() => handleRescanCategoryNow('all')}
+                      className="h-8 px-3 rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isUpdatingFolders ? 'animate-spin' : ''}`} />
+                      <span>مزامنة كل المجلدات</span>
                     </button>
                   </div>
 
@@ -2396,8 +2714,8 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                     <div
                       className={`px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
                         vaultStatusMsg.isError
-                          ? 'bg-rose-950/40 border-rose-500/30 text-rose-200'
-                          : 'bg-white/[0.05] border-white/[0.12] text-zinc-100'
+                          ? 'bg-rose-950/45 border-rose-500/35 text-rose-200'
+                          : 'bg-white/[0.06] border-white/[0.14] text-zinc-100'
                       }`}
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -2405,16 +2723,11 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
-            )}
 
-            {/* ==================== TAB 5: SYSTEM & WINDOWS ==================== */}
-            {activeTab === 'system' && (
-              <div className="space-y-5 text-xs">
                 {/* Desktop Shell Card */}
                 <div
                   data-testid="desktop-shell-settings-card"
-                  className="p-5 rounded-2xl bg-[#090a0d] border border-white/[0.07] space-y-4"
+                  className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
@@ -2606,7 +2919,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                 {/* File Associations Card */}
                 <div
                   data-testid="system-file-associations-card"
-                  className="p-5 rounded-2xl bg-[#090a0d] border border-white/[0.07] space-y-3.5"
+                  className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
@@ -2621,7 +2934,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       </div>
                     </div>
                     {fileAssocStatus && (
-                      <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                      <span className="text-[11px] font-mono text-zinc-300 tabular-nums">
                         {fileAssocStatus.defaultActiveCounts.total} / {fileAssocStatus.counts.total} صيغة
                       </span>
                     )}
@@ -2629,19 +2942,19 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
 
                   {fileAssocStatus && (
                     <div className="grid grid-cols-3 gap-2 text-[11px]">
-                      <div className="px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
+                      <div className="px-3 py-2 rounded-lg bg-black/20 border border-white/[0.08] flex items-center justify-between">
                         <span className="text-zinc-400 font-semibold">الصور</span>
                         <span className="font-mono text-zinc-200 tabular-nums">
                           {fileAssocStatus.defaultActiveCounts.images}/{fileAssocStatus.counts.images}
                         </span>
                       </div>
-                      <div className="px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
+                      <div className="px-3 py-2 rounded-lg bg-black/20 border border-white/[0.08] flex items-center justify-between">
                         <span className="text-zinc-400 font-semibold">الفيديو</span>
                         <span className="font-mono text-zinc-200 tabular-nums">
                           {fileAssocStatus.defaultActiveCounts.videos}/{fileAssocStatus.counts.videos}
                         </span>
                       </div>
-                      <div className="px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between">
+                      <div className="px-3 py-2 rounded-lg bg-black/20 border border-white/[0.08] flex items-center justify-between">
                         <span className="text-zinc-400 font-semibold">الصوتيات</span>
                         <span className="font-mono text-zinc-200 tabular-nums">
                           {fileAssocStatus.defaultActiveCounts.audio}/{fileAssocStatus.counts.audio}
@@ -2663,7 +2976,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                       type="button"
                       disabled={isRegisteringAssoc}
                       onClick={() => handleRegisterFileAssociations(false)}
-                      className="h-9 px-3.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] disabled:opacity-50 border border-white/[0.09] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] disabled:opacity-50 border border-white/[0.1] text-zinc-200 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>تحديث الصيغ</span>
@@ -2671,7 +2984,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                   </div>
 
                   {assocStatusMsg && (
-                    <div className="px-3 py-2 rounded-lg bg-white/[0.05] border border-white/[0.1] text-zinc-200 text-xs font-semibold flex items-center gap-2">
+                    <div className="px-3 py-2 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-200 text-xs font-semibold flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>{assocStatusMsg}</span>
                     </div>
@@ -2681,7 +2994,7 @@ export const AdminDesignModal: React.FC<AdminDesignModalProps> = ({
                 {/* Windows System Font Card */}
                 <div
                   data-testid="system-windows-font-card"
-                  className="p-5 rounded-2xl bg-[#090a0d] border border-white/[0.07] space-y-3.5"
+                  className="p-5 rounded-2xl bg-white/[0.04] border border-white/[0.1] space-y-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">

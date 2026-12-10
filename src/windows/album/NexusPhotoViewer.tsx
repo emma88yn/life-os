@@ -1533,13 +1533,24 @@ export const NexusPhotoViewer: React.FC<NexusPhotoViewerProps> = ({
                             : 'w-11 opacity-55 hover:opacity-95 hover:scale-105'
                         }`}
                       >
-                        <img
-                          src={thumbSrc}
-                          alt={thumb.title}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover block pointer-events-none"
-                        />
+                        {thumbSrc ? (
+                          <img
+                            src={thumbSrc}
+                            alt={thumb.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover block pointer-events-none"
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-zinc-900 flex items-center justify-center text-zinc-400">
+                            <Film className="w-3.5 h-3.5" />
+                          </div>
+                        )}
+                        {thumb.mediaType === 'video' && (
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/25 pointer-events-none">
+                            <Play className="w-3 h-3 text-white fill-current drop-shadow" />
+                          </span>
+                        )}
                       </button>
                     );
                   })}
